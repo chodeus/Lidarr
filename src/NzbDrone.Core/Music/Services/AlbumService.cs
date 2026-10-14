@@ -378,22 +378,32 @@ namespace NzbDrone.Core.Music
         {
             var storedAlbum = GetAlbum(album.Id);
 
-            // Load the stored releases before the edited ones are saved: the edited event compares the two
+            // Loaded releases only carry which release the user monitors. Keep the stored releases,
+            // which hold the details the edit doesn't carry, such as release dates and old release ids.
             if (album.AlbumReleases.IsLoaded)
             {
+                // Load the stored releases before the monitored one is saved: the edited event compares the two
                 storedAlbum.AlbumReleases.LazyLoad();
+
+                var releaseToMonitor = GetReleaseToMonitor(album.AlbumReleases.Value, storedAlbum.AlbumReleases.Value);
+
+                album.AlbumReleases = releaseToMonitor == null
+                    ? _releaseService.GetReleasesByAlbum(album.Id)
+                    : _releaseService.SetMonitored(releaseToMonitor);
             }
 
             var updatedAlbum = _albumRepository.Update(album);
 
-            if (updatedAlbum.AlbumReleases.IsLoaded)
-            {
-                _releaseService.UpdateMany(updatedAlbum.AlbumReleases.Value);
-            }
-
             _eventAggregator.PublishEvent(new AlbumEditedEvent(updatedAlbum, storedAlbum));
 
             return updatedAlbum;
+        }
+
+        private static AlbumRelease GetReleaseToMonitor(List<AlbumRelease> editedReleases, List<AlbumRelease> storedReleases)
+        {
+            var monitored = editedReleases.Where(r => r.Monitored).ToList();
+
+            return monitored.Count == 1 ? storedReleases.SingleOrDefault(r => r.Id == monitored[0].Id) : null;
         }
 
         public void SetAlbumMonitored(int albumId, bool monitored)

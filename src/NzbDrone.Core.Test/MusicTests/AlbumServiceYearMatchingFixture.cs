@@ -246,5 +246,43 @@ namespace NzbDrone.Core.Test.MusicTests.AlbumRepositoryTests
             album.Should().NotBeNull();
             album.Id.Should().Be(11);
         }
+
+        [Test]
+        public void should_keep_the_exact_title_when_only_a_weak_title_has_the_year()
+        {
+            _albums.Clear();
+            _albums.Add(new Album { Id = 20, Title = "Harbour", CleanTitle = "harbour", ReleaseDate = new DateTime(2008, 4, 1) });
+            _albums.Add(new Album { Id = 21, Title = "Harlow", CleanTitle = "harlow", ReleaseDate = new DateTime(2021, 3, 1) });
+
+            var album = Subject.FindByTitleAndYearInexact(0, "Harbour", 2021);
+
+            album.Should().NotBeNull();
+            album.Id.Should().Be(20);
+        }
+
+        [TestCase(2020)]
+        [TestCase(2018)]
+        public void should_not_pick_a_weak_title_for_its_year_when_no_title_is_close(int weakTitleYear)
+        {
+            _albums.Clear();
+            _albums.Add(new Album { Id = 30, Title = "Low Tides", CleanTitle = "lowtides", ReleaseDate = new DateTime(weakTitleYear, 5, 1) });
+            _albums.Add(new Album { Id = 31, Title = "Quiet Tides", CleanTitle = "quiettides", ReleaseDate = new DateTime(2008, 5, 1) });
+
+            var album = Subject.FindByTitleAndYearInexact(0, "Silver Morning Tides", 2020);
+
+            album.Should().BeNull();
+        }
+
+        [Test]
+        public void should_not_pick_between_same_titled_albums_of_one_year_when_the_release_title_is_misspelled()
+        {
+            _albums.Clear();
+            _albums.Add(new Album { Id = 40, Title = "Greatest Hits", CleanTitle = "greatesthits", ReleaseDate = new DateTime(2020, 3, 1) });
+            _albums.Add(new Album { Id = 41, Title = "Greatest Hits", CleanTitle = "greatesthits", ReleaseDate = new DateTime(2020, 9, 1) });
+
+            var album = Subject.FindByTitleAndYearInexact(0, "Greatest Hitz", 2020);
+
+            album.Should().BeNull();
+        }
     }
 }

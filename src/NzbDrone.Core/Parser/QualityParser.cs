@@ -65,7 +65,7 @@ namespace NzbDrone.Core.Parser
 
                 result.Quality = FindQuality(descCodec, fileBitrate, fileSampleSize);
 
-                // An .m4a name would parse as AAC, so an MP4 codec named by TagLib stays Unknown without the name fallback
+                // An .m4a name would parse as AAC, so an MP4 description is final even when it gives Unknown
                 if (result.Quality != Quality.Unknown || Mp4AudioRegex.IsMatch(desc))
                 {
                     result.QualityDetectionSource = QualityDetectionSource.TagLib;

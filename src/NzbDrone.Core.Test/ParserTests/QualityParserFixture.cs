@@ -268,7 +268,8 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (ac-3)", 448)]
         [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (ac-4)", 256)]
         [TestCase("/music/Artist/Album/01 - Title.mp4", "MPEG-4 Audio (mha1)", 256)]
-        public void should_not_fall_back_to_the_name_for_an_unknown_mp4_codec(string title, string desc, int bitrate)
+        [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (Opus)", 96)]
+        public void should_not_fall_back_to_the_name_when_an_mp4_codec_has_no_quality(string title, string desc, int bitrate)
         {
             var result = QualityParser.ParseQuality(title, desc, bitrate);
 

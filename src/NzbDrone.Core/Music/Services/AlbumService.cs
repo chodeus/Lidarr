@@ -241,7 +241,11 @@ namespace NzbDrone.Core.Music
             var sortedAlbums = scoredAlbums.OrderByDescending(s => s.MatchProb).ToList();
             var topResult = sortedAlbums.First();
 
-            if (sortedAlbums.Count > 1)
+            var cleanTitle = title.CleanArtistName();
+            var topTitleIsReliable = topResult.TitleScore >= AlbumYearMatchingOptions.TitleFuzzThreshold ||
+                                     (cleanTitle.IsNotNullOrWhiteSpace() && topResult.Album.CleanTitle != null && topResult.Album.CleanTitle.Contains(cleanTitle));
+
+            if (sortedAlbums.Count > 1 && topTitleIsReliable)
             {
                 var secondResult = sortedAlbums[1];
 

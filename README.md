@@ -144,6 +144,8 @@
   - Library → Statistics, after Sonarr's page: tiles for artists, albums, tracks, track files, missing albums and size on disk, and charts by artist status, album type, track state, quality and metadata profile, track quality, tag, decade and secondary type. Filters by root folder, monitored, quality profile, metadata profile and tags.
 - **Release group in Manual Import** — branch [`fix/manual-import-release-group`](https://github.com/chodeus/Lidarr/tree/fix/manual-import-release-group), not submitted
   - Manual Import shows the release group from the download title, folder name or tags, and importing from the dialog saves it with the files. A single-file download reads its download title for the release group and quality too, as a folder does.
+- **E-AC3 and other non-AAC audio in MP4 files** — branch [`fix/mp4-audio-codec`](https://github.com/chodeus/Lidarr/tree/fix/mp4-audio-codec), not submitted
+  - An `.m4a` holding E-AC3 (Dolby Atmos), AC3 or another codec Lidarr has no quality for imports as Unknown instead of AAC, and Lidarr looks for an upgrade. FLAC and Opus in MP4 read as FLAC and Opus, in the quality and the `{Codec}` naming token.
 
 ## How the build works
 

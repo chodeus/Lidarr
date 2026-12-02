@@ -332,6 +332,14 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     item.Rejections = decision.Rejections;
                     item.Size = decision.Item.Size;
 
+                    if (decision.Item.Artist != null)
+                    {
+                        // Score the row with its own release group and flags, as Execute imports it
+                        decision.Item.ReleaseGroup = item.ReleaseGroup;
+                        decision.Item.IndexerFlags = (IndexerFlags)item.IndexerFlags;
+                        item.CustomFormats = _formatCalculator.ParseCustomFormat(decision.Item);
+                    }
+
                     result.Add(item);
                 }
 

@@ -181,6 +181,60 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             VerifyDecisionsUseDownload("dl-1");
         }
 
+        [Test]
+        public void should_score_an_edited_row_by_its_grab_title_release_group_and_flags()
+        {
+            Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
+            Mocker.GetMock<ICustomFormatService>()
+                  .Setup(s => s.All())
+                  .Returns(new List<CustomFormat>
+                  {
+                      new CustomFormat("WEB", new ReleaseTitleSpecification { Value = @"\bWEB\b" }) { Id = 1 },
+                      new CustomFormat("Group", new ReleaseGroupSpecification { Value = "^GRP$" }) { Id = 2 },
+                      new CustomFormat("Freeleech", new IndexerFlagSpecification { Value = (int)IndexerFlags.Freeleech }) { Id = 3 }
+                  });
+
+            var artist = new Artist { Id = 1, Name = "Artist" };
+            var album = new Album { Id = 1 };
+
+            Mocker.GetMock<IMakeImportDecision>()
+                  .Setup(s => s.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerInfo>(), It.IsAny<ImportDecisionMakerConfig>()))
+                  .Returns(new List<ImportDecision<LocalTrack>>
+                  {
+                      new ImportDecision<LocalTrack>(new LocalTrack { Path = _downloadedPath, Artist = artist, Album = album, Tracks = new List<Track>(), SceneName = GrabTitle, ReleaseGroup = "OTHER" })
+                  });
+
+            var result = Subject.UpdateItems(new List<ManualImportItem>
+            {
+                new ManualImportItem { Path = _downloadedPath, Artist = artist, Album = album, DownloadId = "dl-1", Quality = new QualityModel(Quality.FLAC), ReleaseGroup = "GRP", IndexerFlags = (int)IndexerFlags.Freeleech }
+            });
+
+            result.Should().ContainSingle().Which.CustomFormats.Select(f => f.Name).Should().BeEquivalentTo("WEB", "Group", "Freeleech");
+        }
+
+        [Test]
+        public void should_return_no_formats_for_an_edited_row_without_an_artist()
+        {
+            Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
+            Mocker.GetMock<ICustomFormatService>()
+                  .Setup(s => s.All())
+                  .Returns(new List<CustomFormat> { new CustomFormat("WEB", new ReleaseTitleSpecification { Value = @"\bWEB\b" }) { Id = 1 } });
+
+            Mocker.GetMock<IMakeImportDecision>()
+                  .Setup(s => s.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerInfo>(), It.IsAny<ImportDecisionMakerConfig>()))
+                  .Returns(new List<ImportDecision<LocalTrack>>
+                  {
+                      new ImportDecision<LocalTrack>(new LocalTrack { Path = _downloadedPath, Tracks = new List<Track>(), SceneName = GrabTitle })
+                  });
+
+            var result = Subject.UpdateItems(new List<ManualImportItem>
+            {
+                new ManualImportItem { Path = _downloadedPath, DownloadId = "dl-1", Quality = new QualityModel(Quality.FLAC) }
+            });
+
+            result.Should().ContainSingle().Which.CustomFormats.Should().BeEmpty();
+        }
+
         [TestCase(null)]
         [TestCase("dl-gone")]
         public void should_decide_an_edited_row_without_a_download_when_none_is_tracked(string downloadId)

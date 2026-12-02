@@ -18,6 +18,7 @@ using NzbDrone.Core.Music;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Profiles.Qualities;
 using NzbDrone.Core.Qualities;
+using NzbDrone.Core.RootFolders;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Test.Common;
 
@@ -438,6 +439,28 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
             var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
 
             result.Select(x => x.Item.SceneName).Should().Equal("Artist - Album (2020) [FLAC] [WEB]", "Artist - Album (2020) [FLAC] [WEB]");
+        }
+
+        [Test]
+        public void should_leave_scene_name_unset_when_built_with_develops_constructor()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            var itemInfo = GivenDownload("dl-1", "Artist - Album (2020) [FLAC] [WEB]");
+            var subject = new ImportDecisionMaker(Mocker.Resolve<IEnumerable<IImportDecisionEngineSpecification<LocalTrack>>>(),
+                                                  Mocker.Resolve<IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>>>(),
+                                                  Mocker.Resolve<IMediaFileService>(),
+                                                  Mocker.Resolve<IAudioTagService>(),
+                                                  Mocker.Resolve<IAugmentingService>(),
+                                                  Mocker.Resolve<IIdentificationService>(),
+                                                  Mocker.Resolve<IRootFolderService>(),
+                                                  Mocker.Resolve<IQualityProfileService>(),
+                                                  TestLogger);
+
+            var result = subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
+
+            result.Single().Item.SceneName.Should().BeNull();
         }
 
         [Test]

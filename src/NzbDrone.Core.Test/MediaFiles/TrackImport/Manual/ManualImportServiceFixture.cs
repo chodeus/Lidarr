@@ -8,13 +8,16 @@ using Moq;
 using NUnit.Framework;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Disk;
+using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Download.TrackedDownloads;
 using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.TrackImport;
 using NzbDrone.Core.MediaFiles.TrackImport.Manual;
+using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Music;
+using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.RootFolders;
@@ -73,9 +76,9 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
                   .Verify(s => s.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.Is<ImportDecisionMakerInfo>(i => i.DownloadClientItem.DownloadId == downloadId), It.IsAny<ImportDecisionMakerConfig>()), Times.Once());
         }
 
-        private void GivenManualImport(string path, string downloadId)
+        private void GivenManualImport(string path, string downloadId, ManualImportService subject = null)
         {
-            Subject.Execute(new ManualImportCommand
+            (subject ?? Subject).Execute(new ManualImportCommand
             {
                 Files = new List<ManualImportFile>
                 {
@@ -106,6 +109,32 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
         public void should_not_give_a_file_in_the_artist_folder_the_grab_title()
         {
             GivenManualImport(_libraryPath, "dl-1");
+
+            _imported.Should().ContainSingle().Which.Item.SceneName.Should().BeNull();
+        }
+
+        [Test]
+        public void should_leave_scene_name_unset_when_built_with_develops_constructor()
+        {
+            var subject = new ManualImportService(Mocker.Resolve<IDiskProvider>(),
+                                                  Mocker.Resolve<IParsingService>(),
+                                                  Mocker.Resolve<IRootFolderService>(),
+                                                  Mocker.Resolve<IDiskScanService>(),
+                                                  Mocker.Resolve<IMakeImportDecision>(),
+                                                  Mocker.Resolve<ICustomFormatCalculationService>(),
+                                                  Mocker.Resolve<IArtistService>(),
+                                                  Mocker.Resolve<IAlbumService>(),
+                                                  Mocker.Resolve<IReleaseService>(),
+                                                  Mocker.Resolve<ITrackService>(),
+                                                  Mocker.Resolve<IAudioTagService>(),
+                                                  Mocker.Resolve<IImportApprovedTracks>(),
+                                                  Mocker.Resolve<ITrackedDownloadService>(),
+                                                  Mocker.Resolve<IDownloadedTracksImportService>(),
+                                                  Mocker.Resolve<IProvideImportItemService>(),
+                                                  Mocker.Resolve<IEventAggregator>(),
+                                                  TestLogger);
+
+            GivenManualImport(_downloadedPath, "dl-1", subject);
 
             _imported.Should().ContainSingle().Which.Item.SceneName.Should().BeNull();
         }

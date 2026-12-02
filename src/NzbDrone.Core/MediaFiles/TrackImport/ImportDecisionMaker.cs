@@ -57,6 +57,20 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
         private readonly IHistoryService _historyService;
         private readonly Logger _logger;
 
+        // Develop's constructor, kept for plugins built against it; without history no file gets a grab title, as in develop
+        public ImportDecisionMaker(IEnumerable<IImportDecisionEngineSpecification<LocalTrack>> trackSpecifications,
+                                   IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>> albumSpecifications,
+                                   IMediaFileService mediaFileService,
+                                   IAudioTagService audioTagService,
+                                   IAugmentingService augmentingService,
+                                   IIdentificationService identificationService,
+                                   IRootFolderService rootFolderService,
+                                   IQualityProfileService qualityProfileService,
+                                   Logger logger)
+            : this(trackSpecifications, albumSpecifications, mediaFileService, audioTagService, augmentingService, identificationService, rootFolderService, qualityProfileService, null, logger)
+        {
+        }
+
         public ImportDecisionMaker(IEnumerable<IImportDecisionEngineSpecification<LocalTrack>> trackSpecifications,
                                    IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>> albumSpecifications,
                                    IMediaFileService mediaFileService,
@@ -206,7 +220,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
         private void SetGrabTitle(List<LocalTrack> localTracks, DownloadClientItem downloadClientItem)
         {
-            var grab = _historyService.MostRecentGrab(downloadClientItem?.DownloadId);
+            var grab = _historyService?.MostRecentGrab(downloadClientItem?.DownloadId);
 
             if (grab != null)
             {

@@ -51,6 +51,28 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
         private readonly IEventAggregator _eventAggregator;
         private readonly Logger _logger;
 
+        // Develop's constructor, kept for plugins built against it; without history no file gets a grab title, as in develop
+        public ManualImportService(IDiskProvider diskProvider,
+                                   IParsingService parsingService,
+                                   IRootFolderService rootFolderService,
+                                   IDiskScanService diskScanService,
+                                   IMakeImportDecision importDecisionMaker,
+                                   ICustomFormatCalculationService formatCalculator,
+                                   IArtistService artistService,
+                                   IAlbumService albumService,
+                                   IReleaseService releaseService,
+                                   ITrackService trackService,
+                                   IAudioTagService audioTagService,
+                                   IImportApprovedTracks importApprovedTracks,
+                                   ITrackedDownloadService trackedDownloadService,
+                                   IDownloadedTracksImportService downloadedTracksImportService,
+                                   IProvideImportItemService provideImportItemService,
+                                   IEventAggregator eventAggregator,
+                                   Logger logger)
+            : this(diskProvider, parsingService, rootFolderService, diskScanService, importDecisionMaker, formatCalculator, artistService, albumService, releaseService, trackService, audioTagService, importApprovedTracks, trackedDownloadService, downloadedTracksImportService, provideImportItemService, null, eventAggregator, logger)
+        {
+        }
+
         public ManualImportService(IDiskProvider diskProvider,
                                    IParsingService parsingService,
                                    IRootFolderService rootFolderService,
@@ -391,7 +413,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                 }
 
                 var downloadId = GroupDownloadId(importAlbumId.Select(x => x.DownloadId));
-                var grabTitle = _historyService.MostRecentGrab(downloadId)?.SourceTitle;
+                var grabTitle = _historyService?.MostRecentGrab(downloadId)?.SourceTitle;
 
                 foreach (var file in importAlbumId)
                 {

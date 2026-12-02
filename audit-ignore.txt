@@ -2,3 +2,4 @@
 https://github.com/advisories/GHSA-5f2m-466j-3848 System.Private.Uri 4.3.0: a .NET Standard 1.x placeholder with no files; net8.0 uses the runtime's own copy
 https://github.com/advisories/GHSA-xhfc-gr8f-ffwc System.Private.Uri 4.3.0: as above
 https://github.com/advisories/GHSA-x5qj-9vmx-7g6g System.Private.Uri 4.3.0: as above
+https://github.com/advisories/GHSA-37g9-w4hg-h9qr ws 7.5.13: only @microsoft/signalr's Node transport loads it (__non_webpack_require__); the browser UI uses its own WebSocket, and the shipped UI bundle has no ws code and the image no node_modules (checked live 2026-12-03)

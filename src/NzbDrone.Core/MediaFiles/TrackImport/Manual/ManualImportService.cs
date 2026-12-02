@@ -267,7 +267,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     IncludeExisting = !replaceExistingFiles,
                     AddNewArtists = false
                 };
-                var itemInfo = new ImportDecisionMakerInfo { DownloadClientItem = FindDownloadItem(group.Select(x => x.DownloadId).FirstOrDefault(x => x.IsNotNullOrWhiteSpace())) };
+                var itemInfo = new ImportDecisionMakerInfo { DownloadClientItem = FindDownloadItem(GroupDownloadId(group.Select(x => x.DownloadId))) };
                 var decisions = _importDecisionMaker.GetImportDecisions(files, idOverride, itemInfo, config);
 
                 var existingItems = group.Join(decisions,
@@ -318,6 +318,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
             }
 
             return result;
+        }
+
+        private static string GroupDownloadId(IEnumerable<string> downloadIds)
+        {
+            return downloadIds.FirstOrDefault(x => x.IsNotNullOrWhiteSpace());
         }
 
         private DownloadClientItem FindDownloadItem(string downloadId)
@@ -385,7 +390,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     _albumService.UpdateAlbum(album);
                 }
 
-                var downloadId = importAlbumId.Select(x => x.DownloadId).FirstOrDefault(x => x.IsNotNullOrWhiteSpace());
+                var downloadId = GroupDownloadId(importAlbumId.Select(x => x.DownloadId));
                 var grabTitle = _historyService.MostRecentGrab(downloadId)?.SourceTitle;
 
                 foreach (var file in importAlbumId)

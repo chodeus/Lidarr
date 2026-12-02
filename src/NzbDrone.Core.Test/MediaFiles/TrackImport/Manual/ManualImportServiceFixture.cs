@@ -6,6 +6,7 @@ using System.Linq;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
+using NzbDrone.Common.Cache;
 using NzbDrone.Common.Disk;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Download.TrackedDownloads;
@@ -149,6 +150,22 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             });
 
             VerifyDecisionsUseDownload("dl-1");
+        }
+
+        [TestCase(null)]
+        [TestCase("dl-gone")]
+        public void should_decide_an_edited_row_without_a_download_when_none_is_tracked(string downloadId)
+        {
+            Mocker.SetConstant<ICacheManager>(new CacheManager());
+            Mocker.SetConstant<ITrackedDownloadService>(Mocker.Resolve<TrackedDownloadService>());
+
+            Subject.UpdateItems(new List<ManualImportItem>
+            {
+                new ManualImportItem { Path = _downloadedPath, Album = new Album { Id = 1 }, DownloadId = downloadId }
+            });
+
+            Mocker.GetMock<IMakeImportDecision>()
+                  .Verify(s => s.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.Is<ImportDecisionMakerInfo>(i => i.DownloadClientItem == null), It.IsAny<ImportDecisionMakerConfig>()), Times.Once());
         }
 
         [Test]

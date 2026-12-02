@@ -667,7 +667,7 @@ namespace NzbDrone.Core.Organizer
         // return string.Empty;
         // }
 
-        // Never SceneName: it is the download's grab title, shared by all its tracks, which could then get the same name
+        // Never SceneName: an import stores the download's grab title there, shared by all its tracks, which could then get the same name
         private string GetOriginalTitle(TrackFile trackFile)
         {
             return GetOriginalFileName(trackFile);

@@ -9,8 +9,6 @@ using NzbDrone.Core.Download;
 using NzbDrone.Core.History;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Parser.Model;
-using NzbDrone.Core.Profiles.Qualities;
-using NzbDrone.Core.Qualities;
 
 namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
 {
@@ -57,7 +55,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
             return Decision.Accept();
         }
 
-        // UpgradeDiskSpecification's per-file test, so a release grabbed as an upgrade can import
+        // UpgradeDiskSpecification's per-file test, passed by every new file, so a release grabbed as an upgrade can import
         private bool IsAllowedSmallerReleaseUpgrade(LocalAlbumRelease item, List<Track> existingTracks, DownloadClientItem downloadClientItem)
         {
             // Library files joined in by a rescan are the existing files, not an upgrade to them.
@@ -72,26 +70,23 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
                 return false;
             }
 
-            var comparer = new QualityModelComparer(profile);
-            var worstQuality = incoming.Select(x => x.Quality).OrderBy(x => x, comparer).First();
+            var grabFormats = GrabFormats(artist, downloadClientItem);
+            var incomingFormats = grabFormats != null ? incoming.Select(_ => grabFormats).ToList() : _formatService.ParseCustomFormats(incoming);
 
-            return _upgradeDiskSpecification.IsUpgrade(artist, existingFiles, worstQuality, IncomingFormats(incoming, artist, profile, downloadClientItem));
+            return incoming.Zip(incomingFormats, (track, formats) => (track.Quality, Formats: formats))
+                           .DistinctBy(x => (x.Quality, profile.CalculateCustomFormatScore(x.Formats)))
+                           .All(x => _upgradeDiskSpecification.IsUpgrade(artist, existingFiles, x.Quality, x.Formats));
         }
 
-        // The grab's formats, re-read from its history entry; without a grab, the worst new file by its name
-        private List<CustomFormat> IncomingFormats(List<LocalTrack> incoming, Artist artist, QualityProfile profile, DownloadClientItem downloadClientItem)
+        // The grab's formats, re-read from its history entry; null without a grab, so each new file is scored by its name
+        private List<CustomFormat> GrabFormats(Artist artist, DownloadClientItem downloadClientItem)
         {
             var downloadId = downloadClientItem?.DownloadId;
             var grab = downloadId.IsNotNullOrWhiteSpace()
                 ? _historyService.Find(downloadId, EntityHistoryEventType.Grabbed).MaxBy(x => x.Date)
                 : null;
 
-            if (grab != null)
-            {
-                return _formatService.ParseCustomFormat(grab, artist);
-            }
-
-            return _formatService.ParseCustomFormats(incoming).OrderBy(x => profile.CalculateCustomFormatScore(x)).First();
+            return grab == null ? null : _formatService.ParseCustomFormat(grab, artist);
         }
     }
 }

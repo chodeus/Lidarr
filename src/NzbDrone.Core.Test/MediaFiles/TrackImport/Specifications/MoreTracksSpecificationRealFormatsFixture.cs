@@ -168,6 +168,18 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         }
 
         [Test]
+        public void should_score_each_new_file_by_its_own_quality_and_formats_without_a_grab()
+        {
+            _artist.QualityProfile.Value.Cutoff = Quality.FLAC_24.Id;
+            GivenFilesOnDisk("[CD]");
+            var release = SmallerRelease("Artist - Album", 30_000_000);
+            release.LocalTracks[0].Path = "/downloads/Artist - Album/01 - Song 1 [WEB].flac";
+            release.LocalTracks[1].Quality = new QualityModel(Quality.FLAC_24);
+
+            Subject.IsSatisfiedBy(release, null).Accepted.Should().BeTrue("each new file is an upgrade over the files on disk");
+        }
+
+        [Test]
         public void should_count_a_file_that_backs_two_tracks_once_as_the_grab_does()
         {
             const string grabTitle = "Artist - Album (2015) [CD] [FLAC]";

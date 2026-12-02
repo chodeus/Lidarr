@@ -154,7 +154,7 @@ namespace NzbDrone.Core.Parser
 
             if (searchCriteria != null)
             {
-                albumInfo = FindAlbumInSearchCriteria(searchCriteria.Albums, albumTitle, releaseYear);
+                albumInfo = FindAlbumInSearchCriteria(searchCriteria.Albums, albumTitle, releaseYear, parsedAlbumInfo.AlbumType);
             }
 
             if (albumInfo == null)
@@ -181,7 +181,7 @@ namespace NzbDrone.Core.Parser
             return result;
         }
 
-        private Album FindAlbumInSearchCriteria(List<Album> albums, string albumTitle, int? releaseYear)
+        private Album FindAlbumInSearchCriteria(List<Album> albums, string albumTitle, int? releaseYear, string albumType)
         {
             var matchingAlbums = albums.Where(e => e.Title == albumTitle).ToList();
 
@@ -207,7 +207,7 @@ namespace NzbDrone.Core.Parser
                 return album;
             }
 
-            // Multiple albums with same title - use year to disambiguate
+            // Multiple albums with same title - use release type, then year to disambiguate
             if (releaseYear.HasValue)
             {
                 var bestMatch = matchingAlbums
@@ -217,7 +217,8 @@ namespace NzbDrone.Core.Parser
                         YearResult = _yearMatcher.Match(a, releaseYear)
                     })
                     .Where(x => x.YearResult.IsMatch)
-                    .OrderByDescending(x => x.YearResult.ScoreAdjustment)
+                    .OrderByDescending(x => string.Equals(x.Album.AlbumType, albumType, StringComparison.OrdinalIgnoreCase))
+                    .ThenByDescending(x => x.YearResult.ScoreAdjustment)
                     .FirstOrDefault();
 
                 if (bestMatch != null)

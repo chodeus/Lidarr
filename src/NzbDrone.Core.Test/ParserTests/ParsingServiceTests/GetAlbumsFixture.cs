@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using FizzWare.NBuilder;
@@ -42,6 +43,27 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
 
             Mocker.GetMock<IAlbumService>()
                 .Verify(s => s.FindByTitleAndYear(artist.ArtistMetadataId, "IdenticalTitle", null), Times.Once());
+        }
+
+        [TestCase("Artist Name - Song Title (2001) [Album] [FLAC Lossless / WEB]", "Single", "Album")]
+        [TestCase("Artist Name - Song Title (2001) [Single] [FLAC Lossless / WEB]", "Album", "Single")]
+        public void should_use_release_type_to_pick_between_albums_with_the_same_title_and_year(string title, string otherType, string releaseType)
+        {
+            var artist = Builder<Artist>.CreateNew().Build();
+            var albums = Builder<Album>.CreateListOfSize(2)
+                .All().With(x => x.Title = "Song Title").With(x => x.ReleaseDate = new DateTime(2001, 1, 1))
+                .TheFirst(1).With(x => x.AlbumType = otherType)
+                .TheNext(1).With(x => x.AlbumType = releaseType)
+                .Build().ToList();
+            var criteria = new ArtistSearchCriteria
+            {
+                Artist = artist,
+                Albums = albums
+            };
+
+            var result = Subject.GetAlbums(Parser.Parser.ParseAlbumTitle(title), artist, criteria);
+
+            result.Should().ContainSingle().Which.Should().BeSameAs(albums[1]);
         }
 
         [Test]

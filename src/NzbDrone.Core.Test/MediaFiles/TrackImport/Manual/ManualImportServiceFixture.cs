@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
+using System.Linq;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
@@ -114,6 +115,26 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             GivenManualImport(_downloadedPath, null);
 
             _imported.Should().ContainSingle().Which.Item.SceneName.Should().BeNull();
+        }
+
+        [Test]
+        public void should_give_every_downloaded_file_of_the_album_its_grab_title()
+        {
+            var secondPath = @"C:\Test\Downloads\Artist - Album\02 - Track.flac".AsOsAgnostic();
+            FileSystem.AddFile(secondPath, new MockFileData(string.Empty));
+
+            Subject.Execute(new ManualImportCommand
+            {
+                Files = new List<ManualImportFile>
+                {
+                    new ManualImportFile { Path = secondPath, ArtistId = 1, AlbumId = 1, AlbumReleaseId = 1, TrackIds = new List<int> { 2 }, Quality = new QualityModel(Quality.FLAC) },
+                    new ManualImportFile { Path = _downloadedPath, ArtistId = 1, AlbumId = 1, AlbumReleaseId = 1, TrackIds = new List<int> { 1 }, Quality = new QualityModel(Quality.FLAC), DownloadId = "dl-1" }
+                },
+                ImportMode = ImportMode.Auto
+            });
+
+            _imported.Select(x => x.Item.SceneName).Should().Equal(GrabTitle, GrabTitle);
+            Mocker.GetMock<IHistoryService>().Verify(s => s.Find(It.IsAny<string>(), It.IsAny<EntityHistoryEventType>()), Times.Once());
         }
 
         [Test]

@@ -385,6 +385,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     _albumService.UpdateAlbum(album);
                 }
 
+                var downloadId = importAlbumId.Select(x => x.DownloadId).FirstOrDefault(x => x.IsNotNullOrWhiteSpace());
+                var grabTitle = _historyService.MostRecentGrab(downloadId)?.SourceTitle;
+
                 foreach (var file in importAlbumId)
                 {
                     _logger.ProgressTrace("Processing file {0} of {1}", fileCount + 1, message.Files.Count);
@@ -411,7 +414,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                         Artist = artist,
                         Album = album,
                         Release = release,
-                        SceneName = existingFile ? null : _historyService.MostRecentGrab(file.DownloadId)?.SourceTitle
+                        SceneName = existingFile ? null : grabTitle
                     };
 
                     var importDecision = new ImportDecision<LocalTrack>(localTrack);
@@ -425,7 +428,6 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     fileCount += 1;
                 }
 
-                var downloadId = importAlbumId.Select(x => x.DownloadId).FirstOrDefault(x => x.IsNotNullOrWhiteSpace());
                 if (downloadId.IsNullOrWhiteSpace())
                 {
                     imported.AddRange(_importApprovedTracks.Import(albumImportDecisions, message.ReplaceExistingFiles, null, message.ImportMode));

@@ -433,11 +433,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     var tracks = _trackService.GetTracks(file.TrackIds);
                     var fileTrackInfo = _audioTagService.ReadTags(file.Path) ?? new ParsedTrackInfo();
                     var fileInfo = _diskProvider.GetFileInfo(file.Path);
-                    var existingFile = artist.Path.IsParentPath(file.Path);
 
                     var localTrack = new LocalTrack
                     {
-                        ExistingFile = existingFile,
                         Tracks = tracks,
                         FileTrackInfo = fileTrackInfo,
                         Path = file.Path,
@@ -448,9 +446,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                         IndexerFlags = (IndexerFlags)file.IndexerFlags,
                         Artist = artist,
                         Album = album,
-                        Release = release,
-                        SceneName = existingFile ? null : grabTitle
+                        Release = release
                     };
+
+                    localTrack.ExistingFile = localTrack.InArtistFolder;
+                    localTrack.SceneName = localTrack.ExistingFile ? null : grabTitle;
 
                     var importDecision = new ImportDecision<LocalTrack>(localTrack);
                     if (_rootFolderService.GetBestRootFolder(artist.Path) == null)

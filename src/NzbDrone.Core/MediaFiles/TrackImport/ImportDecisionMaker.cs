@@ -222,9 +222,14 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
         {
             var grab = _historyService?.MostRecentGrab(downloadClientItem?.DownloadId);
 
-            if (grab != null)
+            if (grab == null)
             {
-                localTracks.ForEach(x => x.SceneName = grab.SourceTitle);
+                return;
+            }
+
+            foreach (var localTrack in localTracks.Where(x => !x.InArtistFolder))
+            {
+                localTrack.SceneName = grab.SourceTitle;
             }
         }
 

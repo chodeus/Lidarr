@@ -87,6 +87,26 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
         }
 
         [Test]
+        public void should_use_year_between_albums_with_the_same_title_when_the_release_has_no_type()
+        {
+            var artist = Builder<Artist>.CreateNew().Build();
+            var albums = Builder<Album>.CreateListOfSize(2)
+                .All().With(x => x.Title = "Song Title")
+                .TheFirst(1).With(x => x.AlbumType = null).With(x => x.ReleaseDate = new DateTime(2002, 1, 1))
+                .TheNext(1).With(x => x.AlbumType = "Album").With(x => x.ReleaseDate = new DateTime(2001, 1, 1))
+                .Build().ToList();
+            var criteria = new ArtistSearchCriteria
+            {
+                Artist = artist,
+                Albums = albums
+            };
+
+            var result = Subject.GetAlbums(Parser.Parser.ParseAlbumTitle("Artist Name - Song Title (2001) [FLAC Lossless / CD]"), artist, criteria);
+
+            result.Should().ContainSingle().Which.Should().BeSameAs(albums[1]);
+        }
+
+        [Test]
         public void should_return_empty_when_album_title_is_null()
         {
             var artist = Builder<Artist>.CreateNew().Build();

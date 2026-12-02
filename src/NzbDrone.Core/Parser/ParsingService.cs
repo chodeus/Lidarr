@@ -217,7 +217,7 @@ namespace NzbDrone.Core.Parser
                         YearResult = _yearMatcher.Match(a, releaseYear)
                     })
                     .Where(x => x.YearResult.IsMatch)
-                    .OrderByDescending(x => string.Equals(x.Album.AlbumType, albumType, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(x => albumType != null && string.Equals(x.Album.AlbumType, albumType, StringComparison.OrdinalIgnoreCase))
                     .ThenByDescending(x => x.YearResult.ScoreAdjustment)
                     .FirstOrDefault();
 

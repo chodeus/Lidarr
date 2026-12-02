@@ -27,12 +27,12 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         private AlbumRelease _existingRelease;
         private AlbumRelease _singleRelease;
         private List<CustomFormat> _formats;
-        private List<EntityHistory> _imports;
 
         [SetUp]
         public void Setup()
         {
-            Mocker.SetConstant<IUpgradableSpecification>(Mocker.Resolve<UpgradableSpecification>());
+            Mocker.Resolve<UpgradableSpecification>();
+            Mocker.Resolve<UpgradeDiskSpecification>();
 
             _formats = new List<CustomFormat>
             {
@@ -60,12 +60,12 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
             };
 
             Mocker.GetMock<ICustomFormatCalculationService>()
-                  .Setup(s => s.ParseCustomFormat(It.IsAny<LocalTrack>()))
-                  .Returns<LocalTrack>(t => FormatsNamed(t.SceneName));
+                  .Setup(s => s.ParseCustomFormats(It.IsAny<List<LocalTrack>>()))
+                  .Returns<List<LocalTrack>>(tracks => tracks.Select(t => FormatsNamed(t.SceneName)).ToList());
 
             Mocker.GetMock<ICustomFormatCalculationService>()
-                  .Setup(s => s.ParseCustomFormat(It.IsAny<TrackFile>(), It.IsAny<Artist>()))
-                  .Returns<TrackFile, Artist>((f, a) => FormatsNamed(f.SceneName));
+                  .Setup(s => s.ParseCustomFormats(It.IsAny<List<TrackFile>>(), It.IsAny<Artist>()))
+                  .Returns<List<TrackFile>, Artist>((files, a) => files.Select(f => FormatsNamed(f.SceneName)).ToList());
 
             Mocker.GetMock<ICustomFormatCalculationService>()
                   .Setup(s => s.ParseCustomFormat(It.IsAny<EntityHistory>(), It.IsAny<Artist>()))
@@ -76,10 +76,9 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
             _singleRelease = new AlbumRelease { Id = 11, Monitored = false, Album = _album };
             _album.AlbumReleases = new List<AlbumRelease> { _existingRelease, _singleRelease };
 
-            _imports = new List<EntityHistory>();
-            Mocker.GetMock<IHistoryService>()
-                  .Setup(s => s.GetByAlbum(_album.Id, EntityHistoryEventType.TrackFileImported))
-                  .Returns(() => _imports);
+            Mocker.GetMock<ITrackService>()
+                  .Setup(s => s.TracksWithoutFiles(_album.Id))
+                  .Returns(() => _existingRelease.Tracks.Value.Where(t => !t.HasFile).ToList());
 
             GivenExistingFiles(Quality.MP3_320, Quality.MP3_320, Quality.MP3_320);
         }
@@ -101,22 +100,6 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
                   }).ToList());
 
             return new DownloadClientItem { DownloadId = "download-1" };
-        }
-
-        // Each listed track on disk was imported by a download grabbed with this format
-        private void GivenExistingGrab(string downloadId, string format, params int[] trackIds)
-        {
-            _imports.AddRange(trackIds.Select(id => new EntityHistory
-            {
-                EventType = EntityHistoryEventType.TrackFileImported,
-                TrackId = id,
-                DownloadId = downloadId,
-                Date = DateTime.UtcNow.AddDays(-10)
-            }));
-
-            Mocker.GetMock<IHistoryService>()
-                  .Setup(s => s.Find(downloadId, EntityHistoryEventType.Grabbed))
-                  .Returns(new List<EntityHistory> { new EntityHistory { EventType = EntityHistoryEventType.Grabbed, SourceTitle = format, Date = DateTime.UtcNow.AddDays(-11) } });
         }
 
         private void GivenExistingFiles(params Quality[] qualities)
@@ -236,8 +219,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         [Test]
         public void should_score_a_download_by_its_grab_rather_than_its_file_names()
         {
-            GivenExistingFiles(Quality.FLAC, Quality.FLAC, Quality.FLAC);
-            GivenExistingGrab("existing-1", "CD", 1, 2, 3);
+            GivenExistingFiles("CD", Quality.FLAC, Quality.FLAC, Quality.FLAC);
 
             Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.FLAC), GivenGrabs(("WEB", 1))).Accepted.Should().BeTrue();
         }
@@ -254,7 +236,6 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         public void should_score_the_most_recent_grab()
         {
             GivenExistingFiles(Quality.FLAC, Quality.FLAC, Quality.FLAC);
-            GivenExistingGrab("existing-1", "CD", 1, 2, 3);
 
             Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.FLAC), GivenGrabs(("WEB", 5), ("Vinyl", 1))).Accepted.Should().BeFalse();
         }
@@ -281,51 +262,31 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         }
 
         [Test]
-        public void should_not_compare_a_grab_with_file_names()
+        public void should_accept_when_one_file_on_disk_is_below_the_cutoff_as_the_grab_does()
         {
-            GivenExistingFiles(Quality.FLAC, Quality.FLAC, Quality.FLAC);
-
-            Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.FLAC), GivenGrabs(("WEB", 1))).Accepted.Should().BeFalse();
-        }
-
-        [Test]
-        public void should_compare_against_the_best_grab_on_disk()
-        {
-            GivenExistingFiles(Quality.FLAC, Quality.FLAC, Quality.FLAC);
-            GivenExistingGrab("existing-1", "CD", 1, 2);
-            GivenExistingGrab("existing-2", "WEB", 3);
-
-            Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.FLAC), GivenGrabs(("WEB", 1))).Accepted.Should().BeFalse();
-        }
-
-        [Test]
-        public void should_score_file_names_when_a_file_on_disk_has_no_grab()
-        {
-            GivenExistingFiles("CD", Quality.FLAC, Quality.FLAC, Quality.FLAC);
-            GivenExistingGrab("existing-1", "CD", 1, 2);
-
-            Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.FLAC), GivenGrabs(("WEB", 1))).Accepted.Should().BeFalse();
-        }
-
-        [Test]
-        public void should_score_the_latest_import_of_each_track()
-        {
-            GivenExistingFiles(Quality.FLAC, Quality.FLAC, Quality.FLAC);
-            GivenExistingGrab("existing-1", "WEB", 1, 2, 3);
-            _imports.ForEach(x => x.Date = DateTime.UtcNow.AddDays(-20));
-            GivenExistingGrab("existing-2", "CD", 1, 2, 3);
+            _artist.QualityProfile.Value.CutoffFormatScore = 50;
+            GivenExistingFiles("WEB", Quality.FLAC, Quality.FLAC, Quality.FLAC);
+            _existingRelease.Tracks.Value[2].TrackFile.Value.SceneName = "CD";
 
             Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.FLAC), GivenGrabs(("WEB", 1))).Accepted.Should().BeTrue();
         }
 
         [Test]
-        public void should_not_credit_a_file_a_rescan_added_later_with_an_older_grab()
+        public void should_reject_a_smaller_release_that_scores_below_one_file_on_disk()
         {
-            GivenExistingFiles("WEB", Quality.FLAC, Quality.FLAC, Quality.FLAC);
-            GivenExistingGrab("existing-1", "CD", 1, 2, 3);
-            _existingRelease.Tracks.Value.ForEach(x => x.TrackFile.Value.DateAdded = DateTime.UtcNow.AddDays(-1));
+            GivenExistingFiles(Quality.FLAC, Quality.FLAC, Quality.FLAC);
+            _existingRelease.Tracks.Value[0].TrackFile.Value.SceneName = "WEB";
 
-            Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.FLAC), GivenGrabs(("WEB", 1))).Accepted.Should().BeFalse();
+            Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.FLAC), GivenGrabs(("CD", 1))).Accepted.Should().BeFalse();
+        }
+
+        [Test]
+        public void should_reject_a_smaller_downgrade_while_the_album_is_missing_a_track()
+        {
+            GivenExistingFiles(Quality.FLAC, Quality.FLAC, Quality.FLAC);
+            _existingRelease.Tracks.Value.Add(new Track { Id = 4 });
+
+            Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.MP3_320), null).Accepted.Should().BeFalse();
         }
 
         [Test]

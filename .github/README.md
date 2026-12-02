@@ -1,23 +1,18 @@
-# New: Allow Smaller Release Upgrades option for quality profiles
+# Fix smaller-release upgrades refused at import after the grab took them
 
-Part of the [custom Lidarr image](https://github.com/chodeus/Lidarr/tree/custom) (`ghcr.io/chodeus/lidarr:custom`), which merges this branch into `develop`. Reviewed in [#8](https://github.com/chodeus/Lidarr/pull/8).
+For the [custom Lidarr image](https://github.com/chodeus/Lidarr/tree/custom) (`ghcr.io/chodeus/lidarr:custom`), which merges this branch into `develop` once [#100](https://github.com/chodeus/Lidarr/issues/100)'s branch is ready. Reviewed in [#106](https://github.com/chodeus/Lidarr/pull/106).
 
-Lidarr rejects an import whose release has fewer tracks than the album's current release, even when every file is a quality upgrade. The grab-time check already treats such a release as an upgrade, so it downloads and then fails to import.
+The import refused a smaller release that the grab had taken as an upgrade: it scored the files on disk by the grab that brought them, while the grab scores their own custom formats. For [#99](https://github.com/chodeus/Lidarr/issues/99).
 
-This adds a quality profile option, off by default and shown only when upgrades are allowed. With it on, `MoreTracksSpecification` accepts a smaller release if it passes the same `IUpgradableSpecification.IsUpgradable` test that `UpgradeDiskSpecification` runs at grab:
-- The worst incoming quality is compared against the existing files' qualities.
-- Custom formats are scored the same way on both sides. When the download has a grab and every file on disk traces to one (the latest import of its track, if that import brought the file), the grab titles are scored, and the best one on disk is compared. Otherwise both sides are scored by file names: the worst new file against the best file on disk. Album files don't carry the release title, and Lidarr never sets `TrackFile.SceneName`, so scoring a grab against file names would let a format seen only in the grab's title (a release group, say) fake an upgrade.
-- An album set to one specific release is not switched: `ReleaseWantedSpecification` rejects any other release unless the album accepts any release.
-- Library files that a rescan joined into the import are not counted as incoming.
+- `MoreTracksSpecification` now calls `UpgradeDiskSpecification.IsUpgrade`, the grab's per-file test without its missing-track pass. Every new file must pass it, with its own quality and the formats of its grab's history entry, or without a grab its own formats.
+- `ParseCustomFormats(List<LocalTrack>)` reads a Size condition for the new files by the album's size, as `ParseCustomFormats(List<TrackFile>)` does for the files on disk.
+- The help text names the cutoffs.
+- Based on a merge of `feat/smaller-release-upgrades` and `feat/custom-format-upgrades`. It stays out of the image until #100 stores each import's grab title, since renamed files can hide their source.
 
-Migration 901 adds `QualityProfiles.AllowSmallerReleaseUpgrades` (default false). Develop's `MoreTracksSpecification(Logger)` constructor is kept for plugins built against it.
+Summary by CodeRabbit:
 
-- `MoreTracksSpecificationFixture`: grab against grab, a grab against file names, the best grab on disk, a file without a grab, the latest import, a file a rescan added later.
-- `MoreTracksSpecificationRealFormatsFixture`: the real format calculation and title specifications.
-- `MoreTracksSpecificationContainerFixture`: the container builds the specification with its full constructor.
+- Smaller releases are evaluated against files already on disk using quality, custom-format scores, and profile cutoffs. Eligible releases can be accepted as upgrades.
+- Custom-format size rules assess local tracks using their combined album size, while individual track quality and format scores are considered during upgrade decisions.
+- Updated help text clarifies how quality, custom-format scores, and cutoffs affect upgrade decisions.
 
-## Summary by CodeRabbit
-
-* **New Features**
-  * Quality profiles now include an “Allow Smaller Release Upgrades” option, off by default and available only when upgrades are allowed. When enabled, a release with fewer tracks can replace the current release if it qualifies as an upgrade based on quality and custom-format scores.
-  * Albums configured for a specific release are not switched. Files not included in the replacement release are removed.
+Tests: grab and import on one input with the real format calculation, the per-file and missing-track cases, and a Size condition without a grab.

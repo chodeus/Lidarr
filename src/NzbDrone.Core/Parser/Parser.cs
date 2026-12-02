@@ -221,7 +221,7 @@ namespace NzbDrone.Core.Parser
 
         private static readonly Regex RequestInfoRegex = new Regex(@"\[.+?\]", RegexOptions.Compiled);
 
-        // Redacted titles put the release type right after the year, see RedactedParser.GetTitle
+        // RedactedParser.GetTitle puts a known release type right after the year
         private static readonly Regex ReleaseTypeRegex = new Regex(@"\(\d{4}\)\s*\[(?<type>[^\[\]]+)\]", RegexOptions.Compiled);
 
         private static readonly Dictionary<string, string> ReleaseTypeAlbumTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

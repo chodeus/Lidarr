@@ -245,6 +245,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
                         if (previousFile != null)
                         {
+                            // A reimport has no grab of its own: keep the title the file was imported with
+                            trackFile.SceneName = previousFile.SceneName;
                             _mediaFileService.Delete(previousFile, DeleteMediaFileReason.ManualOverride);
                         }
 

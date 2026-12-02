@@ -148,6 +148,8 @@
   - An `.m4a` holding E-AC3 (Dolby Atmos), AC3 or another codec Lidarr has no quality for imports as Unknown instead of AAC, and Lidarr looks for an upgrade. FLAC and Opus in MP4 read as FLAC and Opus, in the quality and the `{Codec}` naming token.
 - **Release year picking a weakly matching album** — branch [`fix/fuzzy-album-year-weak-title`](https://github.com/chodeus/Lidarr/tree/fix/fuzzy-album-year-weak-title), not submitted
   - A release's year no longer maps it to another album of the artist whose title only loosely resembles it, over the album with the exact title or over no match at all. A release whose title is close to none of the artist's albums now maps to none of them.
+- **Torrent search grabbing a single for an album** — branch [`fix/release-type-mismatch`](https://github.com/chodeus/Lidarr/tree/fix/release-type-mismatch), not submitted
+  - A torrent whose title gives its release type after the year, `(2001) [Single]` as Redacted does, is rejected when the type is Single and the album is an Album, or the reverse. When an artist has a single and an album with the same title and year, a search maps the release to the one whose type it gives.
 
 ## How the build works
 

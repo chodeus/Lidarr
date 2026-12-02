@@ -43,9 +43,9 @@ namespace NzbDrone.Core.Test.MediaFiles
             _path = Path.Combine(_artist.Path, "Album", "01 - Track.flac");
         }
 
-        private void GivenSavedFile(string sceneName)
+        private TrackFile GivenSavedFile(string sceneName)
         {
-            Db.Insert(Builder<TrackFile>.CreateNew()
+            return Db.Insert(Builder<TrackFile>.CreateNew()
                 .With(f => f.Path = _path)
                 .With(f => f.AlbumId = _album.Id)
                 .With(f => f.SceneName = sceneName)
@@ -53,7 +53,7 @@ namespace NzbDrone.Core.Test.MediaFiles
                 .BuildNew());
         }
 
-        private void Reimport()
+        private List<ImportResult> Reimport()
         {
             var localTrack = new LocalTrack
             {
@@ -67,17 +67,21 @@ namespace NzbDrone.Core.Test.MediaFiles
                 ExistingFile = true
             };
 
-            Subject.Import(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(localTrack) }, false);
+            return Subject.Import(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(localTrack) }, false);
         }
 
         [Test]
         public void should_keep_the_saved_grab_title_when_a_library_file_is_reimported()
         {
-            GivenSavedFile(GrabTitle);
+            var saved = GivenSavedFile(GrabTitle);
 
-            Reimport();
+            var results = Reimport();
 
-            AllStoredModels.Should().ContainSingle().Which.SceneName.Should().Be(GrabTitle);
+            results.Should().ContainSingle().Which.Result.Should().Be(ImportResultType.Imported);
+
+            var stored = AllStoredModels.Should().ContainSingle().Subject;
+            stored.Id.Should().NotBe(saved.Id);
+            stored.SceneName.Should().Be(GrabTitle);
         }
     }
 }

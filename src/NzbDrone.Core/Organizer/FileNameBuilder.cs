@@ -666,14 +666,11 @@ namespace NzbDrone.Core.Organizer
 
         // return string.Empty;
         // }
+
+        // Never SceneName: it is the download's grab title, shared by all its tracks, which could then get the same name
         private string GetOriginalTitle(TrackFile trackFile)
         {
-            if (trackFile.SceneName.IsNullOrWhiteSpace())
-            {
-                return GetOriginalFileName(trackFile);
-            }
-
-            return trackFile.SceneName;
+            return GetOriginalFileName(trackFile);
         }
 
         private string GetOriginalFileName(TrackFile trackFile)

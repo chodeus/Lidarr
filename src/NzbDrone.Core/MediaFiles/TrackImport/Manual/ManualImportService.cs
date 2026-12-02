@@ -13,6 +13,7 @@ using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Download.TrackedDownloads;
+using NzbDrone.Core.History;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Music;
@@ -46,6 +47,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
         private readonly ITrackedDownloadService _trackedDownloadService;
         private readonly IDownloadedTracksImportService _downloadedTracksImportService;
         private readonly IProvideImportItemService _provideImportItemService;
+        private readonly IHistoryService _historyService;
         private readonly IEventAggregator _eventAggregator;
         private readonly Logger _logger;
 
@@ -64,6 +66,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                                    ITrackedDownloadService trackedDownloadService,
                                    IDownloadedTracksImportService downloadedTracksImportService,
                                    IProvideImportItemService provideImportItemService,
+                                   IHistoryService historyService,
                                    IEventAggregator eventAggregator,
                                    Logger logger)
         {
@@ -82,6 +85,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
             _trackedDownloadService = trackedDownloadService;
             _downloadedTracksImportService = downloadedTracksImportService;
             _provideImportItemService = provideImportItemService;
+            _historyService = historyService;
             _eventAggregator = eventAggregator;
             _logger = logger;
         }
@@ -123,7 +127,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     AddNewArtists = false
                 };
 
-                var decisions = _importDecisionMaker.GetImportDecisions(files, null, null, config);
+                var itemInfo = new ImportDecisionMakerInfo { DownloadClientItem = FindDownloadItem(downloadId) };
+                var decisions = _importDecisionMaker.GetImportDecisions(files, null, itemInfo, config);
 
                 if (decisions.Any())
                 {
@@ -262,7 +267,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     IncludeExisting = !replaceExistingFiles,
                     AddNewArtists = false
                 };
-                var decisions = _importDecisionMaker.GetImportDecisions(files, idOverride, null, config);
+                var itemInfo = new ImportDecisionMakerInfo { DownloadClientItem = FindDownloadItem(group.Select(x => x.DownloadId).FirstOrDefault(x => x.IsNotNullOrWhiteSpace())) };
+                var decisions = _importDecisionMaker.GetImportDecisions(files, idOverride, itemInfo, config);
 
                 var existingItems = group.Join(decisions,
                                                i => i.Path,
@@ -312,6 +318,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
             }
 
             return result;
+        }
+
+        private DownloadClientItem FindDownloadItem(string downloadId)
+        {
+            return downloadId.IsNullOrWhiteSpace() ? null : _trackedDownloadService.Find(downloadId)?.DownloadItem;
         }
 
         private ManualImportItem MapItem(ImportDecision<LocalTrack> decision, string downloadId, bool replaceExistingFiles, bool disableReleaseSwitching)
@@ -384,10 +395,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     var tracks = _trackService.GetTracks(file.TrackIds);
                     var fileTrackInfo = _audioTagService.ReadTags(file.Path) ?? new ParsedTrackInfo();
                     var fileInfo = _diskProvider.GetFileInfo(file.Path);
+                    var existingFile = artist.Path.IsParentPath(file.Path);
 
                     var localTrack = new LocalTrack
                     {
-                        ExistingFile = artist.Path.IsParentPath(file.Path),
+                        ExistingFile = existingFile,
                         Tracks = tracks,
                         FileTrackInfo = fileTrackInfo,
                         Path = file.Path,
@@ -398,7 +410,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                         IndexerFlags = (IndexerFlags)file.IndexerFlags,
                         Artist = artist,
                         Album = album,
-                        Release = release
+                        Release = release,
+                        SceneName = existingFile ? null : _historyService.MostRecentGrab(file.DownloadId)?.SourceTitle
                     };
 
                     var importDecision = new ImportDecision<LocalTrack>(localTrack);

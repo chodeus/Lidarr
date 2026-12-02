@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using NLog;
-using NzbDrone.Common.Extensions;
 using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.DecisionEngine.Specifications;
@@ -81,10 +80,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
         // The grab's formats, re-read from its history entry; null without a grab, so each new file is scored by its name
         private List<CustomFormat> GrabFormats(Artist artist, DownloadClientItem downloadClientItem)
         {
-            var downloadId = downloadClientItem?.DownloadId;
-            var grab = downloadId.IsNotNullOrWhiteSpace()
-                ? _historyService.Find(downloadId, EntityHistoryEventType.Grabbed).MaxBy(x => x.Date)
-                : null;
+            var grab = _historyService.MostRecentGrab(downloadClientItem?.DownloadId);
 
             return grab == null ? null : _formatService.ParseCustomFormat(grab, artist);
         }

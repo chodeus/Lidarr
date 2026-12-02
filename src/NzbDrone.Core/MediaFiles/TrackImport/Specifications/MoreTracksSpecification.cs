@@ -63,7 +63,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
             // Library files joined in by a rescan are the existing files, not an upgrade to them.
             var existingPaths = item.ExistingTracks?.Select(x => x.Path).ToHashSet() ?? new HashSet<string>();
             var incoming = item.LocalTracks.Where(x => !existingPaths.Contains(x.Path)).ToList();
-            var existingFiles = existingTracks.Select(x => x.TrackFile?.Value).ToList();
+            var existingFiles = existingTracks.Select(x => x.TrackFile?.Value).DistinctBy(x => x?.Id).ToList();
             var artist = incoming.FirstOrDefault()?.Artist;
             var profile = artist?.QualityProfile?.Value;
 

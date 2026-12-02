@@ -161,13 +161,31 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         [Test]
         public void should_read_a_size_condition_by_the_album_size_without_a_grab()
         {
-            var big = new CustomFormat("Big", new SizeSpecification { Min = 0.5, Max = 100 }) { Id = 4 };
-            var formats = Mocker.Resolve<ICustomFormatService>().All().Append(big).ToList();
-            Mocker.GetMock<ICustomFormatService>().Setup(s => s.All()).Returns(formats);
-            _artist.QualityProfile.Value.FormatItems.Add(new ProfileFormatItem { Format = big, Score = -100 });
+            GivenBigAlbumsScore(0.5, -100);
             GivenFilesOnDisk("[CD]", 400_000_000);
 
             Subject.IsSatisfiedBy(SmallerRelease("Artist - Album", 400_000_000), null).Accepted.Should().BeFalse();
+        }
+
+        [Test]
+        public void should_count_a_file_that_backs_two_tracks_once_as_the_grab_does()
+        {
+            const string grabTitle = "Artist - Album (2015) [CD] [FLAC]";
+            GivenBigAlbumsScore(0.7, -100);
+            GivenFilesOnDisk("[CD]", 200_000_000);
+            var shared = _existingRelease.Tracks.Value[0];
+            _existingRelease.Tracks.Value.Add(new Track { Id = 4, TrackFileId = shared.TrackFileId, TrackFile = shared.TrackFile });
+
+            GrabAccepts(grabTitle).Should().BeFalse("the grab's verdict");
+            ImportAccepts(grabTitle).Should().BeFalse("the import must match the grab");
+        }
+
+        private void GivenBigAlbumsScore(double minGigabytes, int score)
+        {
+            var big = new CustomFormat("Big", new SizeSpecification { Min = minGigabytes, Max = 100 }) { Id = 4 };
+            var formats = Mocker.Resolve<ICustomFormatService>().All().Append(big).ToList();
+            Mocker.GetMock<ICustomFormatService>().Setup(s => s.All()).Returns(formats);
+            _artist.QualityProfile.Value.FormatItems.Add(new ProfileFormatItem { Format = big, Score = score });
         }
     }
 }

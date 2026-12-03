@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Qualities;
@@ -37,9 +38,63 @@ namespace NzbDrone.Core.Parser.Model
         // Under its artist's folder: already in the library, never a download's file
         public bool InArtistFolder => Artist != null && Artist.Path.IsNotNullOrWhiteSpace() && Artist.Path.IsParentPath(Path);
 
+        // A scan keeps every file in place; manual import keeps those in the artist folder
+        public bool IsLibraryFile(bool newDownload) => !newDownload || InArtistFolder;
+
         public override string ToString()
         {
             return Path;
+        }
+
+        // Naming reads each track's artist, album and release: set them so it loads none
+        public void LinkTracks()
+        {
+            Album.Artist = Artist;
+
+            foreach (var track in Tracks)
+            {
+                track.Artist = Artist;
+                track.AlbumRelease = Release;
+                track.Album = Album;
+            }
+        }
+
+        public TrackFile ToTrackFile()
+        {
+            return new TrackFile
+            {
+                Path = Path.CleanFilePath(),
+                Size = Size,
+                Modified = Modified,
+                DateAdded = DateTime.UtcNow,
+                ReleaseGroup = ReleaseGroup,
+                Quality = Quality,
+                MediaInfo = FileTrackInfo?.MediaInfo,
+                AlbumId = Album.Id,
+                Artist = Artist,
+                Album = Album,
+                Tracks = Tracks,
+                IndexerFlags = IndexerFlags,
+                SceneName = SceneName,
+                OriginalFilePath = GetOriginalFilePath()
+            };
+        }
+
+        private string GetOriginalFilePath()
+        {
+            if (FolderAlbumInfo != null)
+            {
+                var folderPath = Path.GetAncestorPath(FolderAlbumInfo.ReleaseTitle);
+
+                if (folderPath != null)
+                {
+                    return folderPath.GetParentPath().GetRelativePath(Path);
+                }
+            }
+
+            var grandparentPath = Path.GetParentPath().GetParentPath();
+
+            return grandparentPath != null ? grandparentPath.GetRelativePath(Path) : System.IO.Path.GetFileName(Path);
         }
     }
 }

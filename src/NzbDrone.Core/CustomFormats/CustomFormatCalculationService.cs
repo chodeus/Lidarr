@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -103,7 +102,7 @@ namespace NzbDrone.Core.CustomFormats
             var parsed = Parser.Parser.ParseAlbumTitle(history.SourceTitle);
 
             long.TryParse(history.Data.GetValueOrDefault("size"), out var size);
-            Enum.TryParse(history.Data.GetValueOrDefault("indexerFlags"), true, out IndexerFlags indexerFlags);
+            var indexerFlags = history.GetIndexerFlags();
 
             var albumInfo = new ParsedAlbumInfo
             {

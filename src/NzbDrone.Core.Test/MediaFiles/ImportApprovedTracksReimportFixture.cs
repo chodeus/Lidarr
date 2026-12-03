@@ -201,6 +201,14 @@ namespace NzbDrone.Core.Test.MediaFiles
             ReimportedFile(saved).OriginalFilePath.Should().Be("Artist - Album (2020) [FLAC] [WEB]/01 - Track.flac");
         }
 
+        [Test]
+        public void should_store_the_path_under_its_grandparent_folder_for_a_library_file_with_no_saved_row()
+        {
+            Reimport().Should().ContainSingle().Which.Result.Should().Be(ImportResultType.Imported);
+
+            AllStoredModels.Should().ContainSingle().Which.OriginalFilePath.Should().Be(Path.Combine("Album", "01 - Track.flac"));
+        }
+
         [TestCase(null, "SAVED")]
         [TestCase("", "SAVED")]
         [TestCase("NEW", "NEW")]

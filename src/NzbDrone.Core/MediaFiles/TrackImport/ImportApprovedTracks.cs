@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -178,43 +177,14 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                         localTrack.Album.AlbumReleases = albumReleasesDict[localTrack.Album.Id];
                     }
 
-                    localTrack.Album.Artist = localTrack.Artist;
+                    localTrack.LinkTracks();
 
-                    foreach (var track in localTrack.Tracks)
-                    {
-                        track.Artist = localTrack.Artist;
-                        track.AlbumRelease = localTrack.Release;
-                        track.Album = localTrack.Album;
-                    }
-
-                    var trackFile = new TrackFile
-                    {
-                        Path = localTrack.Path.CleanFilePath(),
-                        Size = localTrack.Size,
-                        Modified = localTrack.Modified,
-                        DateAdded = DateTime.UtcNow,
-                        ReleaseGroup = localTrack.ReleaseGroup,
-                        Quality = localTrack.Quality,
-                        MediaInfo = localTrack.FileTrackInfo.MediaInfo,
-                        AlbumId = localTrack.Album.Id,
-                        Artist = localTrack.Artist,
-                        Album = localTrack.Album,
-                        Tracks = localTrack.Tracks
-                    };
+                    var trackFile = localTrack.ToTrackFile();
 
                     // A library file keeps the flags it came with (saved, or set in manual import), not this grab's
                     if (!localTrack.ExistingFile && downloadClientItem?.DownloadId.IsNotNullOrWhiteSpace() == true)
                     {
-                        var grabHistory = _historyService.MostRecentGrab(downloadClientItem.DownloadId);
-
-                        if (Enum.TryParse(grabHistory?.Data.GetValueOrDefault("indexerFlags"), true, out IndexerFlags flags))
-                        {
-                            trackFile.IndexerFlags = flags;
-                        }
-                    }
-                    else
-                    {
-                        trackFile.IndexerFlags = localTrack.IndexerFlags;
+                        trackFile.IndexerFlags = _historyService.MostRecentGrab(downloadClientItem.DownloadId).GetIndexerFlags();
                     }
 
                     bool copyOnly;
@@ -234,8 +204,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
                     if (!localTrack.ExistingFile)
                     {
-                        trackFile.SceneName = localTrack.SceneName;
-                        trackFile.OriginalFilePath = GetOriginalFilePath(downloadClientItem, localTrack);
+                        trackFile.OriginalFilePath = GetDownloadRelativePath(downloadClientItem, localTrack.Path) ?? trackFile.OriginalFilePath;
 
                         var moveResult = _trackFileUpgrader.UpgradeTrackFile(trackFile, localTrack, copyOnly);
                         oldFiles = moveResult.OldFiles;
@@ -505,41 +474,16 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             }
         }
 
-        private string GetOriginalFilePath(DownloadClientItem downloadClientItem, LocalTrack localTrack)
+        private static string GetDownloadRelativePath(DownloadClientItem downloadClientItem, string path)
         {
-            var path = localTrack.Path;
-
-            if (downloadClientItem != null && !downloadClientItem.OutputPath.IsEmpty)
+            if (downloadClientItem == null || downloadClientItem.OutputPath.IsEmpty)
             {
-                var outputDirectory = downloadClientItem.OutputPath.Directory.ToString();
-
-                if (outputDirectory.IsParentPath(path))
-                {
-                    return outputDirectory.GetRelativePath(path);
-                }
+                return null;
             }
 
-            var folderEpisodeInfo = localTrack.FolderAlbumInfo;
+            var outputDirectory = downloadClientItem.OutputPath.Directory.ToString();
 
-            if (folderEpisodeInfo != null)
-            {
-                var folderPath = path.GetAncestorPath(folderEpisodeInfo.ReleaseTitle);
-
-                if (folderPath != null)
-                {
-                    return folderPath.GetParentPath().GetRelativePath(path);
-                }
-            }
-
-            var parentPath = path.GetParentPath();
-            var grandparentPath = parentPath.GetParentPath();
-
-            if (grandparentPath != null)
-            {
-                return grandparentPath.GetRelativePath(path);
-            }
-
-            return Path.GetFileName(path);
+            return outputDirectory.IsParentPath(path) ? outputDirectory.GetRelativePath(path) : null;
         }
     }
 }

@@ -18,6 +18,26 @@ namespace NzbDrone.Core.Extras
     public interface IExtraService
     {
         void ImportTrack(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly);
+
+        // Run before the track file is saved, as develop runs ImportTrack: its rows come back without the track file's id
+        List<ExtraFile> ImportTrackExtras(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
+        {
+            ImportTrack(localTrack, trackFile, isReadOnly);
+            return new List<ExtraFile>();
+        }
+
+        void LinkTrackExtras(IEnumerable<ExtraFile> extraFiles, TrackFile trackFile)
+        {
+        }
+
+        void DiscardTrackExtras(IEnumerable<ExtraFile> extraFiles)
+        {
+        }
+
+        // A default body, so an implementation built against develop still loads
+        void RelinkTrackFile(int previousTrackFileId, TrackFile trackFile)
+        {
+        }
     }
 
     public class ExtraService : IExtraService,
@@ -32,7 +52,20 @@ namespace NzbDrone.Core.Extras
         private readonly IDiskProvider _diskProvider;
         private readonly IConfigService _configService;
         private readonly List<IManageExtraFiles> _extraFileManagers;
+        private readonly List<IRelinkExtraFiles> _extraFileRelinkers;
         private readonly Logger _logger;
+
+        // Develop's constructor, kept for plugins built against it; a file imported again then loses its extras' links, as in develop
+        public ExtraService(IMediaFileService mediaFileService,
+                            IAlbumService albumService,
+                            ITrackService trackService,
+                            IDiskProvider diskProvider,
+                            IConfigService configService,
+                            IEnumerable<IManageExtraFiles> extraFileManagers,
+                            Logger logger)
+            : this(mediaFileService, albumService, trackService, diskProvider, configService, extraFileManagers, Enumerable.Empty<IRelinkExtraFiles>(), logger)
+        {
+        }
 
         public ExtraService(IMediaFileService mediaFileService,
                             IAlbumService albumService,
@@ -40,6 +73,7 @@ namespace NzbDrone.Core.Extras
                             IDiskProvider diskProvider,
                             IConfigService configService,
                             IEnumerable<IManageExtraFiles> extraFileManagers,
+                            IEnumerable<IRelinkExtraFiles> extraFileRelinkers,
                             Logger logger)
         {
             _mediaFileService = mediaFileService;
@@ -48,21 +82,115 @@ namespace NzbDrone.Core.Extras
             _diskProvider = diskProvider;
             _configService = configService;
             _extraFileManagers = extraFileManagers.OrderBy(e => e.Order).ToList();
+            _extraFileRelinkers = extraFileRelinkers.ToList();
             _logger = logger;
+        }
+
+        // Each kind on its own, so one that fails leaves the others linked
+        public void RelinkTrackFile(int previousTrackFileId, TrackFile trackFile)
+        {
+            foreach (var relinker in _extraFileRelinkers)
+            {
+                try
+                {
+                    relinker.Relink(previousTrackFileId, trackFile);
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't move the {0} of {1} to its new row", relinker.GetType().Name, trackFile);
+                }
+            }
         }
 
         public void ImportTrack(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
         {
-            ImportExtraFiles(localTrack, trackFile, isReadOnly);
+            ImportTrackExtras(localTrack, trackFile, isReadOnly);
+        }
 
-            CreateAfterTrackImport(localTrack.Artist, trackFile);
+        public List<ExtraFile> ImportTrackExtras(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
+        {
+            var written = new List<ExtraFile>();
+
+            try
+            {
+                written.AddRange(ImportExtraFilesFor(localTrack, trackFile, isReadOnly));
+            }
+            catch (Exception e)
+            {
+                _logger.Warn(e, "Couldn't import extra files for {0}", localTrack);
+            }
+
+            // Each on its own: one that throws, such as a plugin's converter, keeps the others' rows
+            foreach (var extraFileManager in _extraFileManagers)
+            {
+                try
+                {
+                    written.AddRange(extraFileManager.CreateAfterTrackImport(localTrack.Artist, trackFile) ?? Enumerable.Empty<ExtraFile>());
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't create the {0} for {1}", extraFileManager.GetType().Name, trackFile);
+                }
+            }
+
+            return written;
+        }
+
+        public void DiscardTrackExtras(IEnumerable<ExtraFile> extraFiles)
+        {
+            var files = extraFiles?.ToList() ?? new List<ExtraFile>();
+            if (files.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var relinker in _extraFileRelinkers)
+            {
+                try
+                {
+                    relinker.Discard(files);
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't remove the {0} written by a failed import", relinker.GetType().Name);
+                }
+            }
+        }
+
+        // Each kind on its own, so one that fails leaves the others linked
+        public void LinkTrackExtras(IEnumerable<ExtraFile> extraFiles, TrackFile trackFile)
+        {
+            var files = extraFiles?.ToList() ?? new List<ExtraFile>();
+            if (files.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var relinker in _extraFileRelinkers)
+            {
+                try
+                {
+                    relinker.Link(files, trackFile);
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't link the {0} written for {1}", relinker.GetType().Name, trackFile);
+                }
+            }
         }
 
         public void ImportExtraFiles(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
         {
+            ImportExtraFilesFor(localTrack, trackFile, isReadOnly);
+        }
+
+        private List<ExtraFile> ImportExtraFilesFor(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
+        {
+            var imported = new List<ExtraFile>();
+
             if (!_configService.ImportExtraFiles)
             {
-                return;
+                return imported;
             }
 
             var sourcePath = localTrack.Path;
@@ -112,6 +240,7 @@ namespace NzbDrone.Core.Extras
 
                         if (extraFile != null)
                         {
+                            imported.Add(extraFile);
                             break;
                         }
                     }
@@ -121,14 +250,8 @@ namespace NzbDrone.Core.Extras
                     _logger.Warn(ex, "Failed to import extra file: {0}", matchingFilename);
                 }
             }
-        }
 
-        private void CreateAfterTrackImport(Artist artist, TrackFile trackFile)
-        {
-            foreach (var extraFileManager in _extraFileManagers)
-            {
-                extraFileManager.CreateAfterTrackImport(artist, trackFile);
-            }
+            return imported;
         }
 
         public void Handle(MediaCoversUpdatedEvent message)

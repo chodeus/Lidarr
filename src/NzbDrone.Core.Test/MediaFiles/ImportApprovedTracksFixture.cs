@@ -298,6 +298,8 @@ namespace NzbDrone.Core.Test.MediaFiles
             Mocker.GetMock<IMediaFileService>()
                 .Setup(s => s.GetFileWithPath(trackFile.Path))
                 .Returns(trackFile);
+
+            GivenSavedFiles(trackFile);
         }
 
         [Test]
@@ -306,7 +308,7 @@ namespace NzbDrone.Core.Test.MediaFiles
             var localTrack = GivenExistingFile();
             GivenLinkedFile(localTrack, localTrack.Size + 1, localTrack.Tracks.ToList());
             Mocker.GetMock<IMediaFileService>()
-                  .Setup(s => s.Delete(It.IsAny<TrackFile>(), DeleteMediaFileReason.ManualOverride))
+                  .Setup(s => s.DeleteMany(It.IsAny<List<TrackFile>>(), DeleteMediaFileReason.ManualOverride))
                   .Throws(new InvalidOperationException("database is locked"));
 
             var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false);
@@ -329,7 +331,7 @@ namespace NzbDrone.Core.Test.MediaFiles
                   .Setup(s => s.AddMany(It.IsAny<List<TrackFile>>()))
                   .Callback<List<TrackFile>>(files => files.ForEach(f => f.Id = 8));
             Mocker.GetMock<IMediaFileService>()
-                  .Setup(s => s.DeleteMany(It.IsAny<List<TrackFile>>(), DeleteMediaFileReason.ManualOverride))
+                  .Setup(s => s.DeleteMany(It.Is<List<TrackFile>>(l => l.All(f => f.Id == 8)), DeleteMediaFileReason.ManualOverride))
                   .Callback(() => calls.Add("new row deleted"));
             Mocker.GetMock<IReplaceTrackFiles>()
                   .Setup(s => s.PutBack(It.Is<TrackFile>(f => f.Id == 7)))

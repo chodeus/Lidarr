@@ -62,6 +62,10 @@ namespace NzbDrone.Core.Test.MediaFiles
         [SetUp]
         public void Setup()
         {
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.Find(It.IsAny<string>(), It.IsAny<EntityHistoryEventType>()))
+                  .Returns(new List<EntityHistory>());
+
             var diskProvider = new Mock<DiskProviderBase>(new FileSystem()) { CallBase = true }.Object;
             Mocker.SetConstant<IDiskProvider>(diskProvider);
             Mocker.SetConstant<IDiskTransferService>(new DiskTransferService(diskProvider, TestLogger));

@@ -1,7 +1,12 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using FizzWare.NBuilder;
 using FluentAssertions;
+using NLog;
+using NLog.Config;
+using NLog.Targets;
 using NUnit.Framework;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Music;
@@ -49,10 +54,12 @@ namespace NzbDrone.Core.Test.MediaFiles
                 .Build().ToList();
             Db.InsertMany(_releases);
 
+            // seeded paths are rooted like saved rows: PathEqualityComparer throws on a bare name
             var files = Builder<TrackFile>.CreateListOfSize(10)
                 .All()
                 .With(c => c.Id = 0)
                 .With(c => c.Quality = new QualityModel(Quality.MP3_192))
+                .With(c => c.Path = $@"C:\Test\Other\{c.Path}.flac".AsOsAgnostic())
                 .TheFirst(5)
                 .With(c => c.AlbumId = _album.Id)
                 .TheFirst(1)
@@ -216,6 +223,129 @@ namespace NzbDrone.Core.Test.MediaFiles
         }
 
         [Test]
+        public void get_file_with_path_list_should_return_a_saved_file_with_its_tracks()
+        {
+            VerifyData();
+
+            var files = Subject.GetFileWithPath(new List<string> { @"C:\Test\Path\Artist\somefile1.flac".AsOsAgnostic() });
+
+            files.Should().ContainSingle();
+            files.Single().Path.Should().Be(@"C:\Test\Path\Artist\somefile1.flac".AsOsAgnostic());
+            files.Single().Tracks.IsLoaded.Should().BeTrue();
+            files.Single().Tracks.Value.Should().ContainSingle();
+        }
+
+        [Test]
+        public void get_file_with_path_list_should_read_only_the_requested_paths()
+        {
+            PosixOnly();
+
+            var path = @"C:\Test\Music\Artíst\Álbum\01 - Tráck.flac".AsOsAgnostic();
+            GivenSavedFile(path.Normalize(NormalizationForm.FormD));
+
+            var target = new MemoryTarget { Layout = "${message}" };
+            var rule = new LoggingRule("SqlBuilderExtensions", LogLevel.Trace, target);
+            LogManager.Configuration.LoggingRules.Add(rule);
+            LogManager.ReconfigExistingLoggers();
+
+            try
+            {
+                Subject.GetFileWithPath(new List<string> { path.Normalize(NormalizationForm.FormC) }).Should().ContainSingle();
+            }
+            finally
+            {
+                LogManager.Configuration.LoggingRules.Remove(rule);
+                LogManager.ReconfigExistingLoggers();
+            }
+
+            target.Logs.Should().ContainSingle().Which.Should().Contain("WHERE");
+        }
+
+        [Test]
+        public void get_file_with_path_list_should_return_a_saved_file_without_tracks()
+        {
+            var saved = GivenSavedFile(@"C:\Test\Music\Artist\Album\01 - Track.flac".AsOsAgnostic());
+
+            var files = Subject.GetFileWithPath(new List<string> { saved.Path });
+
+            files.Should().ContainSingle();
+            files.Single().Tracks.IsLoaded.Should().BeTrue();
+            files.Single().Tracks.Value.Should().BeEmpty();
+        }
+
+        [Test]
+        public void get_file_with_path_list_should_read_every_batch()
+        {
+            var saved = Enumerable.Range(1, 1001)
+                .Select(i => new TrackFile { Path = $@"C:\Test\Music\Artist\Album\{i:D4} - Track.flac".AsOsAgnostic(), Quality = new QualityModel(Quality.FLAC) })
+                .ToList();
+            Db.InsertMany(saved);
+
+            var files = Subject.GetFileWithPath(saved.Select(x => x.Path).ToList());
+
+            files.Select(x => x.Path).Should().BeEquivalentTo(saved.Select(x => x.Path));
+        }
+
+        [TestCase(NormalizationForm.FormC, NormalizationForm.FormD)]
+        [TestCase(NormalizationForm.FormD, NormalizationForm.FormC)]
+        public void get_file_with_path_list_should_match_a_saved_path_in_another_unicode_form(NormalizationForm savedForm, NormalizationForm diskForm)
+        {
+            var path = @"C:\Test\Music\Artíst\Álbum\01 - Tráck.flac".AsOsAgnostic();
+            path.Normalize(savedForm).Should().NotBe(path.Normalize(diskForm));
+            var saved = GivenSavedFile(path.Normalize(savedForm));
+
+            var files = Subject.GetFileWithPath(new List<string> { path.Normalize(diskForm) });
+
+            files.Should().ContainSingle().Which.Path.Should().Be(saved.Path);
+        }
+
+        [Test]
+        public void get_file_with_path_list_should_match_a_saved_path_that_mixes_unicode_forms()
+        {
+            var path = @"C:\Test\Music\Artíst\Álbum\01 - Tráck.flac".AsOsAgnostic();
+            var mixed = Path.Combine(Path.GetDirectoryName(path).Normalize(NormalizationForm.FormC), Path.GetFileName(path).Normalize(NormalizationForm.FormD));
+            var disk = path.Normalize(NormalizationForm.FormD);
+            mixed.Should().NotBe(disk).And.NotBe(path.Normalize(NormalizationForm.FormC));
+            var saved = GivenSavedFile(mixed);
+
+            var files = Subject.GetFileWithPath(new List<string> { disk });
+
+            files.Should().ContainSingle().Which.Path.Should().Be(saved.Path);
+        }
+
+        [Test]
+        public void get_file_with_path_list_should_match_a_saved_path_that_is_not_clean()
+        {
+            var saved = GivenSavedFile(@"C:\Test\Music\Artist\\Album\01 - Track.flac".AsOsAgnostic());
+
+            var files = Subject.GetFileWithPath(new List<string> { @"C:\Test\Music\Artist\Album\01 - Track.flac".AsOsAgnostic() });
+
+            files.Should().ContainSingle().Which.Path.Should().Be(saved.Path);
+        }
+
+        [Test]
+        public void get_file_with_path_list_should_not_match_a_path_that_differs_only_in_case()
+        {
+            PosixOnly();
+
+            GivenSavedFile(@"C:\Test\Music\Artist\Album\01 - Track.flac".AsOsAgnostic());
+
+            Subject.GetFileWithPath(new List<string> { @"C:\Test\Music\Artist\ALBUM\01 - Track.flac".AsOsAgnostic() }).Should().BeEmpty();
+        }
+
+        [Test]
+        public void get_file_with_path_list_should_match_a_path_that_differs_only_in_case_on_windows()
+        {
+            WindowsOnly();
+
+            var saved = GivenSavedFile(@"C:\Test\Music\Artist\Album\01 - Track.flac".AsOsAgnostic());
+
+            var files = Subject.GetFileWithPath(new List<string> { @"C:\Test\Music\Artist\ALBUM\01 - Track.flac".AsOsAgnostic() });
+
+            files.Should().ContainSingle().Which.Path.Should().Be(saved.Path);
+        }
+
+        [Test]
         public void get_files_by_artist_should_only_return_tracks_for_monitored_releases()
         {
             VerifyData();
@@ -243,6 +373,14 @@ namespace NzbDrone.Core.Test.MediaFiles
             VerifyEagerLoaded(files);
 
             files.Should().HaveCount(4);
+        }
+
+        private TrackFile GivenSavedFile(string path)
+        {
+            var file = new TrackFile { Path = path, Quality = new QualityModel(Quality.FLAC) };
+            Db.Insert(file);
+
+            return file;
         }
 
         private void VerifyData()

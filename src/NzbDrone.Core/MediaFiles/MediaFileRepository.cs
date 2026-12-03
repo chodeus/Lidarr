@@ -1,7 +1,9 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using NzbDrone.Common;
+using NzbDrone.Common.EnvironmentInfo;
 using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Music;
@@ -130,24 +132,54 @@ namespace NzbDrone.Core.MediaFiles
 
         public List<TrackFile> GetFileWithPath(List<string> paths)
         {
-            // use more limited join for speed
-            var builder = new SqlBuilder(_database.DatabaseType)
-                .LeftJoin<TrackFile, Track>((f, t) => f.Id == t.TrackFileId);
+            // Windows matches paths ignoring case, which an IN list cannot: it reads every row
+            if (!OsInfo.IsWindows)
+            {
+                var candidates = PathBatches(paths.SelectMany(Spellings))
+                    .SelectMany(batch => QueryWithTracks(new SqlBuilder(_database.DatabaseType).Where<TrackFile>(x => batch.Contains(x.Path))));
+                var matches = MatchPaths(candidates, paths);
+                var matched = matches.Select(x => x.Requested).ToHashSet();
 
-            var dict = new Dictionary<int, TrackFile>();
-            _ = _database.QueryJoined<TrackFile, Track>(builder, (file, track) => MapTrack(dict, file, track)).ToList();
-            var all = dict.Values.ToList();
+                // PathEquals also matches spellings an IN list cannot name (mixed Unicode forms, unclean saved paths): a path with no row reads every row
+                if (paths.All(matched.Contains))
+                {
+                    return matches.Select(x => x.File).ToList();
+                }
+            }
 
-            var joined = all.Join(paths, x => x.Path, x => x, (file, path) => file, PathEqualityComparer.Instance).ToList();
-            return joined;
+            return MatchPaths(QueryWithTracks(new SqlBuilder(_database.DatabaseType)), paths).Select(x => x.File).ToList();
         }
 
         public List<TrackFile> GetFilesByPaths(List<string> paths)
         {
-            return paths.Distinct().Chunk(PathBatchSize)
-                .Select(chunk => chunk.ToList())
+            return PathBatches(paths)
                 .SelectMany(batch => _database.Query<TrackFile>(new SqlBuilder(_database.DatabaseType).Where<TrackFile>(x => batch.Contains(x.Path))))
                 .ToList();
+        }
+
+        private static List<(TrackFile File, string Requested)> MatchPaths(IEnumerable<TrackFile> files, List<string> paths)
+        {
+            return files.Join(paths, x => x.Path, x => x, (file, path) => (file, path), PathEqualityComparer.Instance).ToList();
+        }
+
+        private static IEnumerable<List<string>> PathBatches(IEnumerable<string> paths)
+        {
+            return paths.Distinct().Chunk(PathBatchSize).Select(chunk => chunk.ToList());
+        }
+
+        // PathEquals compares Unicode-normalized paths, so a saved path may be in either form
+        private static IEnumerable<string> Spellings(string path)
+        {
+            return new[] { path, path.Normalize(NormalizationForm.FormC), path.Normalize(NormalizationForm.FormD) };
+        }
+
+        private List<TrackFile> QueryWithTracks(SqlBuilder builder)
+        {
+            // use more limited join for speed
+            var dict = new Dictionary<int, TrackFile>();
+            _ = _database.QueryJoined<TrackFile, Track>(builder.LeftJoin<TrackFile, Track>((f, t) => f.Id == t.TrackFileId), (file, track) => MapTrack(dict, file, track)).ToList();
+
+            return dict.Values.ToList();
         }
 
         private TrackFile MapTrack(Dictionary<int, TrackFile> dict, TrackFile file, Track track)

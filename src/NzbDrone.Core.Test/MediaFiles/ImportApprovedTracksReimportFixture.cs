@@ -130,6 +130,23 @@ namespace NzbDrone.Core.Test.MediaFiles
         }
 
         [Test]
+        public void should_keep_the_saved_row_of_another_file_whose_path_differs_only_in_case()
+        {
+            PosixOnly();
+
+            // An unclean saved path makes the lookup read every row, the sibling's too
+            GivenSavedFile(GrabTitle, @"C:\Test\Music\Artist\\Album\01 - Track.flac".AsOsAgnostic());
+            var sibling = GivenSavedFile("Sibling", Path.Combine(_artist.Path, "ALBUM", "01 - Track.flac"));
+
+            Reimport().Should().ContainSingle().Which.Result.Should().Be(ImportResultType.Imported);
+
+            var stored = AllStoredModels;
+            stored.Should().HaveCount(2);
+            stored.Should().ContainSingle(x => x.Path == _path).Which.SceneName.Should().Be(GrabTitle);
+            stored.Should().ContainSingle(x => x.Id == sibling.Id).Which.SceneName.Should().Be("Sibling");
+        }
+
+        [Test]
         public void should_replace_every_saved_row_of_the_file_with_one_keeping_the_oldest_rows_values()
         {
             var path = Path.Combine(_artist.Path, "Álbum", "01 - Tráck.flac");

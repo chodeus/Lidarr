@@ -76,9 +76,9 @@ namespace NzbDrone.Core.Test.MediaFiles
             return Subject.Import(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(localTrack) }, false, downloadClientItem);
         }
 
-        private TrackFile ReimportedFile(TrackFile saved, string path = null)
+        private TrackFile ReimportedFile(TrackFile saved, string path = null, string releaseGroup = null, IndexerFlags indexerFlags = 0, DownloadClientItem downloadClientItem = null)
         {
-            Reimport(path).Should().ContainSingle().Which.Result.Should().Be(ImportResultType.Imported);
+            Reimport(path, releaseGroup, indexerFlags, downloadClientItem).Should().ContainSingle().Which.Result.Should().Be(ImportResultType.Imported);
 
             var stored = AllStoredModels.Should().ContainSingle().Subject;
             stored.Id.Should().NotBe(saved.Id);
@@ -178,9 +178,7 @@ namespace NzbDrone.Core.Test.MediaFiles
             saved.ReleaseGroup = "SAVED";
             Db.Update(saved);
 
-            Reimport(releaseGroup: releaseGroup);
-
-            var stored = AllStoredModels.Should().ContainSingle().Subject;
+            var stored = ReimportedFile(saved, releaseGroup: releaseGroup);
             stored.DateAdded.Should().Be(saved.DateAdded);
             stored.ReleaseGroup.Should().Be(expected);
         }
@@ -188,14 +186,13 @@ namespace NzbDrone.Core.Test.MediaFiles
         [Test]
         public void should_keep_a_library_files_own_flags_when_a_download_is_imported_with_it()
         {
-            GivenSavedFile(GrabTitle);
+            var saved = GivenSavedFile(GrabTitle);
             Mocker.GetMock<IHistoryService>()
                   .Setup(s => s.Find("dl-1", EntityHistoryEventType.Grabbed))
                   .Returns(new List<EntityHistory> { new EntityHistory { EventType = EntityHistoryEventType.Grabbed, Date = DateTime.UtcNow, Data = new Dictionary<string, string> { { "indexerFlags", "Halfleech" } } } });
 
-            Reimport(indexerFlags: IndexerFlags.Freeleech, downloadClientItem: new DownloadClientItem { DownloadId = "dl-1" });
-
-            AllStoredModels.Should().ContainSingle().Which.IndexerFlags.Should().Be(IndexerFlags.Freeleech);
+            ReimportedFile(saved, indexerFlags: IndexerFlags.Freeleech, downloadClientItem: new DownloadClientItem { DownloadId = "dl-1" })
+                .IndexerFlags.Should().Be(IndexerFlags.Freeleech);
         }
     }
 }

@@ -45,7 +45,30 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
         private readonly IReleaseService _releaseService;
         private readonly IEventAggregator _eventAggregator;
         private readonly IManageCommandQueue _commandQueueManager;
+        private readonly IReplaceTrackFiles _trackFileReplacer;
         private readonly Logger _logger;
+
+        // Develop's constructor, kept for plugins built against it; a put-back album then loses its extras and keeps its deletion history, as in develop
+        public ImportApprovedTracks(IUpgradeMediaFiles trackFileUpgrader,
+                                    IMediaFileService mediaFileService,
+                                    IAudioTagService audioTagService,
+                                    ITrackService trackService,
+                                    IArtistService artistService,
+                                    IAddArtistService addArtistService,
+                                    IAlbumService albumService,
+                                    IRefreshAlbumService refreshAlbumService,
+                                    IRootFolderService rootFolderService,
+                                    IRecycleBinProvider recycleBinProvider,
+                                    IExtraService extraService,
+                                    IDiskProvider diskProvider,
+                                    IHistoryService historyService,
+                                    IReleaseService releaseService,
+                                    IEventAggregator eventAggregator,
+                                    IManageCommandQueue commandQueueManager,
+                                    Logger logger)
+            : this(trackFileUpgrader, mediaFileService, audioTagService, trackService, artistService, addArtistService, albumService, refreshAlbumService, rootFolderService, recycleBinProvider, extraService, diskProvider, historyService, releaseService, eventAggregator, commandQueueManager, new TrackFileReplacementService(mediaFileService, trackService, diskProvider, recycleBinProvider, null, null, null, null, logger), logger)
+        {
+        }
 
         public ImportApprovedTracks(IUpgradeMediaFiles trackFileUpgrader,
                                     IMediaFileService mediaFileService,
@@ -63,6 +86,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                                     IReleaseService releaseService,
                                     IEventAggregator eventAggregator,
                                     IManageCommandQueue commandQueueManager,
+                                    IReplaceTrackFiles trackFileReplacer,
                                     Logger logger)
         {
             _trackFileUpgrader = trackFileUpgrader;
@@ -81,6 +105,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             _releaseService = releaseService;
             _eventAggregator = eventAggregator;
             _commandQueueManager = commandQueueManager;
+            _trackFileReplacer = trackFileReplacer;
             _logger = logger;
         }
 
@@ -94,51 +119,62 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             var albumDecisions = decisions.Where(e => e.Item.Album != null && e.Approved)
                 .GroupBy(e => e.Item.Album.ForeignAlbumId).ToList();
 
+            var replacements = new List<ReplacedAlbum>();
+            var releaseSwitches = new List<(Album Album, AlbumRelease Release)>();
             var iDecision = 1;
-            foreach (var albumDecision in albumDecisions)
+            List<ImportDecision<LocalTrack>> qualifiedImports;
+
+            try
             {
-                _logger.ProgressInfo($"Importing album {iDecision++}/{albumDecisions.Count}");
-
-                var decisionList = albumDecision.ToList();
-
-                var artist = EnsureArtistAdded(decisionList, addedArtists);
-
-                if (artist == null)
+                foreach (var albumDecision in albumDecisions)
                 {
-                    // failed to add the artist, carry on with next album
-                    continue;
+                    _logger.ProgressInfo($"Importing album {iDecision++}/{albumDecisions.Count}");
+
+                    var decisionList = albumDecision.ToList();
+
+                    var artist = EnsureArtistAdded(decisionList, addedArtists);
+
+                    if (artist == null)
+                    {
+                        // failed to add the artist, carry on with next album
+                        continue;
+                    }
+
+                    var album = EnsureAlbumAdded(decisionList);
+
+                    if (album == null)
+                    {
+                        // failed to add the album, carry on with next one
+                        continue;
+                    }
+
+                    // An album added since identification has Id 0 here; the decisions now carry the database copy
+                    album = decisionList.First().Item.Album;
+
+                    if (replaceExisting)
+                    {
+                        replacements.Add(_trackFileReplacer.BackUp(artist, album));
+                        RemoveExistingTrackFiles(artist, album);
+                    }
+
+                    // The tracks carry their release through the import; the album switches once one of them has imported
+                    releaseSwitches.Add((album, albumDecision.First().Item.Release));
                 }
 
-                var album = EnsureAlbumAdded(decisionList);
-
-                if (album == null)
-                {
-                    // failed to add the album, carry on with next one
-                    continue;
-                }
-
-                if (replaceExisting)
-                {
-                    RemoveExistingTrackFiles(artist, album);
-                }
-
-                // set the correct release to be monitored before importing the new files
-                var newRelease = albumDecision.First().Item.Release;
-                _logger.Debug("Updating release to {0} [{1} tracks]", newRelease, newRelease.TrackCount);
-                album.AlbumReleases = _releaseService.SetMonitored(newRelease);
-
-                // Publish album edited event.
-                // Deliberately don't put in the old album since we don't want to trigger an ArtistScan.
-                _eventAggregator.PublishEvent(new AlbumEditedEvent(album, album));
+                qualifiedImports = decisions
+                    .Where(decision => decision.Approved)
+                    .GroupBy(decision => decision.Item.Artist.Id)
+                    .SelectMany(group => group
+                        .OrderByDescending(decision => decision.Item.Quality, new QualityModelComparer(group.First().Item.Artist.QualityProfile))
+                        .ThenByDescending(decision => decision.Item.Size))
+                    .ToList();
             }
-
-            var qualifiedImports = decisions
-                .Where(decision => decision.Approved)
-                .GroupBy(decision => decision.Item.Artist.Id)
-                .SelectMany(group => group
-                    .OrderByDescending(decision => decision.Item.Quality, new QualityModelComparer(group.First().Item.Artist.QualityProfile))
-                    .ThenByDescending(decision => decision.Item.Size))
-                .ToList();
+            catch
+            {
+                // Adding albums and loading quality profiles read the database; nothing has imported yet, so every album moved aside goes back
+                replacements.ForEach(_trackFileReplacer.Restore);
+                throw;
+            }
 
             _logger.ProgressInfo($"Importing {qualifiedImports.Count} tracks");
             _logger.Debug($"Importing {qualifiedImports.Count} files. replaceExisting: {replaceExisting}");
@@ -302,11 +338,28 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
             var watch = new System.Diagnostics.Stopwatch();
             watch.Start();
-            _mediaFileService.AddMany(filesToAdd);
-            _logger.Debug($"Inserted new trackfiles in {watch.ElapsedMilliseconds}ms");
-            filesToAdd.ForEach(f => f.Tracks.Value.ForEach(t => t.TrackFileId = f.Id));
-            _trackService.SetFileIds(filesToAdd.SelectMany(x => x.Tracks.Value).ToList());
+
+            try
+            {
+                _mediaFileService.AddMany(filesToAdd);
+                _logger.Debug($"Inserted new trackfiles in {watch.ElapsedMilliseconds}ms");
+                filesToAdd.ForEach(f => f.Tracks.Value.ForEach(t => t.TrackFileId = f.Id));
+                _trackService.SetFileIds(filesToAdd.SelectMany(x => x.Tracks.Value).ToList());
+            }
+            catch
+            {
+                // Rows saved before the failure never linked; they go, and any that can't still count as this album's own
+                DeleteUnlinkedRows(filesToAdd);
+                replacements.ForEach(_trackFileReplacer.Restore);
+                throw;
+            }
+
             _logger.Debug($"TrackFileIds updated, total {watch.ElapsedMilliseconds}ms");
+
+            foreach (var (album, release) in releaseSwitches)
+            {
+                FinishAlbum(album, release, replacements.SingleOrDefault(r => r.Album.Id == album.Id), importResults, filesToAdd);
+            }
 
             if (replaceExisting)
             {
@@ -591,6 +644,67 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             var outputDirectory = downloadClientItem.OutputPath.Directory.ToString();
 
             return outputDirectory.IsParentPath(path) ? outputDirectory.GetRelativePath(path) : null;
+        }
+
+        private void FinishAlbum(Album album, AlbumRelease release, ReplacedAlbum replacement, List<ImportResult> importResults, List<TrackFile> importedFiles)
+        {
+            if (!importResults.Any(r => r.Result == ImportResultType.Imported && r.ImportDecision.Item.Album?.Id == album.Id))
+            {
+                if (replacement?.Files.Any() == true)
+                {
+                    _logger.Warn("No track of {0} imported, restoring its previous files", album);
+                    _trackFileReplacer.Restore(replacement);
+                }
+
+                return;
+            }
+
+            _logger.Debug("Updating release to {0} [{1} tracks]", release, release.TrackCount);
+
+            try
+            {
+                // The import loop cached the old list for the TrackImported events, so it gets the switch too, once it holds
+                var cached = album.AlbumReleases.Value;
+                album.AlbumReleases = _releaseService.SetMonitored(release);
+                cached.ForEach(r => r.Monitored = r.Id == release.Id);
+            }
+            catch (Exception e)
+            {
+                // The new files are in; the previous ones stay where they wait rather than go to the bin
+                _logger.Error(e, "Couldn't switch {0} to release {1}; its previous files are in {2}", album, release, replacement == null ? "-" : string.Join(", ", replacement.BackupFolders(_diskProvider)));
+                return;
+            }
+
+            // Publish album edited event.
+            // Deliberately don't put in the old album since we don't want to trigger an ArtistScan.
+            _eventAggregator.PublishEvent(new AlbumEditedEvent(album, album));
+
+            if (replacement == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _trackFileReplacer.Recycle(replacement, importedFiles);
+            }
+            catch (Exception e)
+            {
+                // Logged, not thrown: the album has imported
+                _logger.Error(e, "Couldn't recycle the replaced files of {0}; they are in {1}", album, string.Join(", ", replacement.BackupFolders(_diskProvider)));
+            }
+        }
+
+        private void DeleteUnlinkedRows(List<TrackFile> files)
+        {
+            try
+            {
+                _mediaFileService.DeleteMany(files.Where(f => f.Id > 0).ToList(), DeleteMediaFileReason.ManualOverride);
+            }
+            catch (Exception e)
+            {
+                _logger.Warn(e, "Couldn't remove the rows of the new files that didn't link");
+            }
         }
     }
 }

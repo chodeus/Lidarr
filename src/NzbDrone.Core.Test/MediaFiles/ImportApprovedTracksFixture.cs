@@ -100,6 +100,8 @@ namespace NzbDrone.Core.Test.MediaFiles
                 .Setup(s => s.GetParentFolder(It.IsAny<string>()))
                 .Returns<string>(p => Path.GetDirectoryName(p));
 
+            Mocker.SetConstant<IReplaceTrackFiles>(Mocker.Resolve<TrackFileReplacementService>());
+
             GivenSavedFiles();
         }
 

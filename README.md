@@ -54,6 +54,8 @@
   - The `r=` key in logged RSS URLs is hidden, housekeeping runs only while no other task is running, and copying a file whose path has repeated slashes (backups) no longer fails.
 - **Custom format upgrades and Minimum Upgrade Score** — branch [`feat/custom-format-upgrades`](https://github.com/chodeus/Lidarr/tree/feat/custom-format-upgrades), not submitted
   - Upgrades stop at the quality cutoff and at the custom format cutoff, each existing track is judged by its own custom formats, and a quality profile can require a minimum custom format score gain before upgrading (default 1).
+- **Score imported files by their grab title** — branch [`image/import-grab-title`](https://github.com/chodeus/Lidarr/tree/image/import-grab-title) (#99 and #100's reviewed stack, merged with the image branches it overlaps), not submitted
+  - An imported file keeps its grab title, older files get it back from history (migration 916), and each file is scored by the name it is renamed to, so a WEB grab renamed "[CD]" is not grabbed again or replaced by a smaller release of the same grab.
 - **Unmapped duplicate files** — branch [`fix/unmapped-duplicates`](https://github.com/chodeus/Lidarr/tree/fix/unmapped-duplicates), not submitted
   - A rescan no longer re-imports a file that is unchanged on disk and already linked to the tracks it matched, so it keeps its date added and tags, and a duplicate copy can't take its place each day.
   - After a download import, an unmapped copy of an imported track in the same folder is removed (to the recycle bin when one is set), unless its quality beats the import (FLAC 24bit beats FLAC in the Lossless group).

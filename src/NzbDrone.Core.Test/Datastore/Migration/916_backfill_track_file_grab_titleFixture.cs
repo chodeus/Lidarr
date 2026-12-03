@@ -242,6 +242,23 @@ namespace NzbDrone.Core.Test.Datastore.Migration
             SceneNames(db).Should().Equal(new Dictionary<int, string> { [1] = "Album One", [2] = "Album Two", [3] = null });
         }
 
+        [Test]
+        public void should_fill_every_file_of_a_download_larger_than_one_update_batch()
+        {
+            var db = WithMigrationTestDb(c =>
+            {
+                GivenGrab(c, "dl1", Imported.AddHours(-1), "Artist - Discography [FLAC]");
+
+                for (var id = 1; id <= 501; id++)
+                {
+                    GivenTrackFile(c, id);
+                    GivenImport(c, id, "dl1", Imported);
+                }
+            });
+
+            SceneNames(db).Should().HaveCount(501).And.OnlyContain(x => x.Value == "Artist - Discography [FLAC]");
+        }
+
         [TestCase("not json")]
         [TestCase("")]
         [TestCase("null")]

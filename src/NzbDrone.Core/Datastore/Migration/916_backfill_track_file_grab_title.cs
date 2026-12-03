@@ -14,6 +14,7 @@ namespace NzbDrone.Core.Datastore.Migration
     {
         private const int Grabbed = 1;
         private const int TrackFileImported = 3;
+        private const int UpdateBatchSize = 500;
 
         protected override void MainDbUpgrade()
         {
@@ -36,7 +37,16 @@ namespace NzbDrone.Core.Datastore.Migration
                 .Where(x => x.SceneName != null)
                 .ToList();
 
-            conn.Execute("UPDATE \"TrackFiles\" SET \"SceneName\" = @SceneName WHERE \"Id\" = @Id", updates, transaction: tran);
+            // Dapper sends a list to Postgres as one array parameter
+            var idIn = conn.GetType().FullName == "Npgsql.NpgsqlConnection" ? "= ANY (@Ids)" : "IN @Ids";
+
+            foreach (var title in updates.GroupBy(x => x.SceneName))
+            {
+                foreach (var ids in title.Select(x => x.Id).Chunk(UpdateBatchSize))
+                {
+                    conn.Execute($"UPDATE \"TrackFiles\" SET \"SceneName\" = @SceneName WHERE \"Id\" {idIn}", new { SceneName = title.Key, Ids = ids }, transaction: tran);
+                }
+            }
 
             _logger.Info("Filled the grab title from download history for {0} of {1} track files without one", updates.Count, untitled.Count);
         }

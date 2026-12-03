@@ -23,9 +23,9 @@ namespace NzbDrone.Core.MediaFiles
         private readonly IProcessProvider _processProvider;
         private readonly IConfigService _configService;
         private readonly ITagRepository _tagRepository;
-        private readonly ICustomFormatCalculationService _customFormatCalculationService;
         private readonly Logger _logger;
 
+        // customFormatCalculationService is unused: kept for plugins built against develop's constructor
         public ImportScriptService(IProcessProvider processProvider,
                                    IAudioTagService audioTagService,
                                    IConfigService configService,
@@ -39,7 +39,6 @@ namespace NzbDrone.Core.MediaFiles
             _configService = configService;
             _configFileProvider = configFileProvider;
             _tagRepository = tagRepository;
-            _customFormatCalculationService = customFormatCalculationService;
             _logger = logger;
         }
 
@@ -96,9 +95,7 @@ namespace NzbDrone.Core.MediaFiles
                 environmentVariables.Add("Lidarr_TrackFile_MediaInfo_BitsPerSample", mediaInfo.AudioBits.ToString());
             }
 
-            // CustomFormats for music files
-            var customFormats = _customFormatCalculationService.ParseCustomFormat(localTrack);
-            environmentVariables.Add("Lidarr_TrackFile_CustomFormat", string.Join("|", customFormats.Select(x => x.Name)));
+            environmentVariables.Add("Lidarr_TrackFile_CustomFormat", string.Join("|", localTrack.CustomFormats.Select(x => x.Name)));
 
             _logger.Debug("Executing external script: {0}", _configService.ScriptImportPath);
 

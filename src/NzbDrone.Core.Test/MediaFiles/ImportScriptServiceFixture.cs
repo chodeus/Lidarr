@@ -113,16 +113,12 @@ namespace NzbDrone.Core.Test.MediaFiles
                 .Setup(s => s.Get(1))
                 .Returns(_tag);
 
-            var customFormats = Builder<CustomFormat>.CreateListOfSize(2)
+            _localTrack.CustomFormats = Builder<CustomFormat>.CreateListOfSize(2)
                 .TheFirst(1)
                 .With(f => f.Name = "Lossless")
                 .TheNext(1)
                 .With(f => f.Name = "Scene")
                 .Build().ToList();
-
-            Mocker.GetMock<ICustomFormatCalculationService>()
-                .Setup(s => s.ParseCustomFormat(_localTrack))
-                .Returns(customFormats);
         }
 
         [Test]

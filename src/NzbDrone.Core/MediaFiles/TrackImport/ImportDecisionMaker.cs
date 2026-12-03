@@ -55,9 +55,10 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
         private readonly IRootFolderService _rootFolderService;
         private readonly IQualityProfileService _qualityProfileService;
         private readonly IHistoryService _historyService;
+        private readonly ILocalTrackCustomFormatCalculationService _formatCalculator;
         private readonly Logger _logger;
 
-        // Develop's constructor, kept for plugins built against it; without history no download gets a grab title, as in develop
+        // Develop's constructor, kept for plugins built against it; without history or scoring, decisions carry no grab title or formats, as in develop
         public ImportDecisionMaker(IEnumerable<IImportDecisionEngineSpecification<LocalTrack>> trackSpecifications,
                                    IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>> albumSpecifications,
                                    IMediaFileService mediaFileService,
@@ -67,7 +68,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                                    IRootFolderService rootFolderService,
                                    IQualityProfileService qualityProfileService,
                                    Logger logger)
-            : this(trackSpecifications, albumSpecifications, mediaFileService, audioTagService, augmentingService, identificationService, rootFolderService, qualityProfileService, null, logger)
+            : this(trackSpecifications, albumSpecifications, mediaFileService, audioTagService, augmentingService, identificationService, rootFolderService, qualityProfileService, null, null, logger)
         {
         }
 
@@ -80,6 +81,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                                    IRootFolderService rootFolderService,
                                    IQualityProfileService qualityProfileService,
                                    IHistoryService historyService,
+                                   ILocalTrackCustomFormatCalculationService formatCalculator,
                                    Logger logger)
         {
             _trackSpecifications = trackSpecifications;
@@ -91,6 +93,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             _rootFolderService = rootFolderService;
             _qualityProfileService = qualityProfileService;
             _historyService = historyService;
+            _formatCalculator = formatCalculator;
             _logger = logger;
         }
 
@@ -186,6 +189,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                     // in case it's a new artist
                     EnsureData(release);
                     release.NewDownload = config.NewDownload;
+                    _formatCalculator?.UpdateCustomFormats(release.LocalTracks, config.NewDownload);
 
                     albumDecisions.Add(GetDecision(release, itemInfo.DownloadClientItem));
                 }

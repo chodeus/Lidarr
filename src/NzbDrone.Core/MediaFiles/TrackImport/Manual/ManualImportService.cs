@@ -37,7 +37,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
         private readonly IRootFolderService _rootFolderService;
         private readonly IDiskScanService _diskScanService;
         private readonly IMakeImportDecision _importDecisionMaker;
-        private readonly ICustomFormatCalculationService _formatCalculator;
+        private readonly ILocalTrackCustomFormatCalculationService _formatCalculator;
         private readonly IArtistService _artistService;
         private readonly IAlbumService _albumService;
         private readonly IReleaseService _releaseService;
@@ -51,7 +51,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
         private readonly IEventAggregator _eventAggregator;
         private readonly Logger _logger;
 
-        // Develop's constructor, kept for plugins built against it; without history no file gets a grab title, as in develop
+        // Develop's constructor, kept for plugins built against it; without history or the track scorer, files get no grab title and rows keep the decision's formats
         public ManualImportService(IDiskProvider diskProvider,
                                    IParsingService parsingService,
                                    IRootFolderService rootFolderService,
@@ -69,7 +69,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                                    IProvideImportItemService provideImportItemService,
                                    IEventAggregator eventAggregator,
                                    Logger logger)
-            : this(diskProvider, parsingService, rootFolderService, diskScanService, importDecisionMaker, formatCalculator, artistService, albumService, releaseService, trackService, audioTagService, importApprovedTracks, trackedDownloadService, downloadedTracksImportService, provideImportItemService, null, eventAggregator, logger)
+            : this(diskProvider, parsingService, rootFolderService, diskScanService, importDecisionMaker, null, artistService, albumService, releaseService, trackService, audioTagService, importApprovedTracks, trackedDownloadService, downloadedTracksImportService, provideImportItemService, null, eventAggregator, logger)
         {
         }
 
@@ -78,7 +78,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                                    IRootFolderService rootFolderService,
                                    IDiskScanService diskScanService,
                                    IMakeImportDecision importDecisionMaker,
-                                   ICustomFormatCalculationService formatCalculator,
+                                   ILocalTrackCustomFormatCalculationService formatCalculator,
                                    IArtistService artistService,
                                    IAlbumService albumService,
                                    IReleaseService releaseService,
@@ -296,7 +296,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                                                i => i.Path,
                                                d => d.Item.Path,
                                                (i, d) => new { Item = i, Decision = d },
-                                               PathEqualityComparer.Instance);
+                                               PathEqualityComparer.Instance)
+                                         .ToList();
 
                 foreach (var pair in existingItems)
                 {
@@ -332,15 +333,19 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     item.Rejections = decision.Rejections;
                     item.Size = decision.Item.Size;
 
-                    if (decision.Item.Artist != null)
-                    {
-                        // Score the row with its own release group and flags; files imported from a download take the grab's flags instead
-                        decision.Item.ReleaseGroup = item.ReleaseGroup;
-                        decision.Item.IndexerFlags = (IndexerFlags)item.IndexerFlags;
-                        item.CustomFormats = _formatCalculator.ParseCustomFormat(decision.Item);
-                    }
+                    // Score the row with its own quality, release group and flags; files imported from a download take the grab's flags instead
+                    decision.Item.Quality = item.Quality ?? decision.Item.Quality;
+                    decision.Item.ReleaseGroup = item.ReleaseGroup;
+                    decision.Item.IndexerFlags = (IndexerFlags)item.IndexerFlags;
 
                     result.Add(item);
+                }
+
+                _formatCalculator?.UpdateCustomFormats(existingItems.Select(x => x.Decision.Item).ToList(), newDownload: true);
+
+                foreach (var pair in existingItems.Where(x => x.Decision.Item.Artist != null))
+                {
+                    pair.Item.CustomFormats = pair.Decision.Item.CustomFormats;
                 }
 
                 var newDecisions = decisions.Except(existingItems.Select(x => x.Decision));
@@ -373,7 +378,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
             {
                 item.Artist = decision.Item.Artist;
 
-                item.CustomFormats = _formatCalculator.ParseCustomFormat(decision.Item);
+                item.CustomFormats = decision.Item.CustomFormats;
             }
 
             if (decision.Item.Album != null)
@@ -462,6 +467,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     albumImportDecisions.Add(importDecision);
                     fileCount += 1;
                 }
+
+                _formatCalculator?.UpdateCustomFormats(albumImportDecisions.Select(x => x.Item).ToList(), newDownload: true);
 
                 if (downloadId.IsNullOrWhiteSpace())
                 {

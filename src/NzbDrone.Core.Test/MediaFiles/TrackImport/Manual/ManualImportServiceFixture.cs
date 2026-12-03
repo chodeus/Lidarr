@@ -14,6 +14,7 @@ using NzbDrone.Core.Download.TrackedDownloads;
 using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.TrackImport;
+using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.MediaFiles.TrackImport.Manual;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Music;
@@ -210,6 +211,42 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             });
 
             result.Should().ContainSingle().Which.CustomFormats.Select(f => f.Name).Should().BeEquivalentTo("WEB", "Group", "Freeleech");
+        }
+
+        [Test]
+        public void should_score_a_library_row_by_its_saved_title()
+        {
+            Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
+            Mocker.GetMock<ICustomFormatService>()
+                  .Setup(s => s.All())
+                  .Returns(new List<CustomFormat> { new CustomFormat("WEB", new ReleaseTitleSpecification { Value = @"\bWEB\b" }) { Id = 1 } });
+
+            var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
+            var release = new AlbumRelease { Album = new Album { Id = 1, Artist = artist } };
+
+            Mocker.GetMock<IIdentificationService>()
+                  .Setup(s => s.Identify(It.IsAny<List<LocalTrack>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerConfig>()))
+                  .Returns((List<LocalTrack> tracks, IdentificationOverrides idOverrides, ImportDecisionMakerConfig config) =>
+                  {
+                      var identified = new LocalAlbumRelease(tracks) { AlbumRelease = release, ExistingTracks = new List<LocalTrack>(), TrackMapping = new TrackMapping() };
+                      identified.PopulateMatch();
+                      return new List<LocalAlbumRelease> { identified };
+                  });
+
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.FilterUnchangedFiles(It.IsAny<List<IFileInfo>>(), It.IsAny<FilterFilesType>()))
+                  .Returns((List<IFileInfo> files, FilterFilesType filter) => files);
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
+                  .Returns((List<string> paths) => paths.Where(x => x == _libraryPath).Select(x => new TrackFile { Path = x, SceneName = "Artist - Album (2019) [FLAC] [WEB]" }).ToList());
+
+            Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalTrack>>>(new List<IImportDecisionEngineSpecification<LocalTrack>>());
+            Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>>>(new List<IImportDecisionEngineSpecification<LocalAlbumRelease>>());
+            Mocker.SetConstant<IMakeImportDecision>(Mocker.Resolve<ImportDecisionMaker>());
+
+            var result = Subject.GetMediaFiles(_libraryPath, null, null, FilterFilesType.None, false);
+
+            result.Should().ContainSingle().Which.CustomFormats.Select(f => f.Name).Should().Equal("WEB");
         }
 
         [Test]

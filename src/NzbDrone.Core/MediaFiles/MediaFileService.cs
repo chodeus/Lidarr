@@ -30,6 +30,7 @@ namespace NzbDrone.Core.MediaFiles
         List<TrackFile> GetFilesWithBasePath(string path);
         List<TrackFile> GetFileWithPath(List<string> path);
         TrackFile GetFileWithPath(string path);
+        List<TrackFile> GetFilesByPaths(List<string> paths);
         void UpdateMediaInfo(List<TrackFile> trackFiles);
     }
 
@@ -174,6 +175,11 @@ namespace NzbDrone.Core.MediaFiles
         public TrackFile GetFileWithPath(string path)
         {
             return _mediaFileRepository.GetFileWithPath(path);
+        }
+
+        public List<TrackFile> GetFilesByPaths(List<string> paths)
+        {
+            return _mediaFileRepository.GetFilesByPaths(paths);
         }
 
         public List<TrackFile> GetFilesByArtist(int artistId)

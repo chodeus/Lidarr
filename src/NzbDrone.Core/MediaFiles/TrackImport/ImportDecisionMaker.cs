@@ -57,7 +57,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
         private readonly IHistoryService _historyService;
         private readonly Logger _logger;
 
-        // Develop's constructor, kept for plugins built against it; without history no file gets a grab title, as in develop
+        // Develop's constructor, kept for plugins built against it; without history no download gets a grab title, as in develop
         public ImportDecisionMaker(IEnumerable<IImportDecisionEngineSpecification<LocalTrack>> trackSpecifications,
                                    IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>> albumSpecifications,
                                    IMediaFileService mediaFileService,
@@ -171,7 +171,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             var releases = _identificationService.Identify(localTracks, idOverrides, config);
 
             // Must follow Identify: it re-augments a file already in the library, which clears SceneName
-            SetGrabTitle(localTracks, itemInfo.DownloadClientItem);
+            SetSceneNames(releases.SelectMany(x => x.LocalTracks).ToList(), itemInfo.DownloadClientItem);
 
             var albums = releases.GroupBy(x => x.AlbumRelease?.Album?.Value.ForeignAlbumId);
 
@@ -218,8 +218,20 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             return decisions;
         }
 
-        private void SetGrabTitle(List<LocalTrack> localTracks, DownloadClientItem downloadClientItem)
+        private void SetSceneNames(List<LocalTrack> localTracks, DownloadClientItem downloadClientItem)
         {
+            var libraryTracks = localTracks.Where(x => x.InArtistFolder).ToList();
+
+            if (libraryTracks.Any())
+            {
+                var savedFiles = _mediaFileService.GetFilesByPaths(libraryTracks.Select(x => x.Path).ToList()).ToDictionary(x => x.Path);
+
+                foreach (var localTrack in libraryTracks)
+                {
+                    localTrack.SceneName = savedFiles.GetValueOrDefault(localTrack.Path)?.SceneName;
+                }
+            }
+
             var grab = _historyService?.MostRecentGrab(downloadClientItem?.DownloadId);
 
             if (grab == null)
@@ -227,7 +239,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                 return;
             }
 
-            foreach (var localTrack in localTracks.Where(x => !x.InArtistFolder))
+            foreach (var localTrack in localTracks.Except(libraryTracks))
             {
                 localTrack.SceneName = grab.SourceTitle;
             }

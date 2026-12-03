@@ -170,7 +170,7 @@ namespace NzbDrone.Core.MediaFiles
 
             using (var conn = _database.OpenConnection())
             {
-                return conn.Query<KeyValuePair<int, string>>(sql)
+                return conn.Query<KeyValuePair<int, string>>(sql, buffered: false)
                     .Where(x => requested.Contains(x.Value))
                     .Select(x => x.Key)
                     .ToList();

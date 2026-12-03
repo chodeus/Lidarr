@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Linq;
-using System.Text.Json;
 using Dapper;
 using FluentMigrator;
+using NzbDrone.Common.Serializer;
 using NzbDrone.Core.Datastore.Migration.Framework;
 
 namespace NzbDrone.Core.Datastore.Migration
@@ -98,30 +98,12 @@ namespace NzbDrone.Core.Datastore.Migration
 
         private static bool TryReadImport(string data, out int fileId, out bool fromDownloadClient)
         {
-            fileId = 0;
-            fromDownloadClient = false;
+            // values stays null for unreadable Data and for a JSON null
+            STJson.TryDeserialize<Dictionary<string, string>>(data, out var values);
 
-            try
-            {
-                using var json = JsonDocument.Parse(data);
-                var root = json.RootElement;
+            fromDownloadClient = values?.GetValueOrDefault("downloadClient") != null;
 
-                if (root.ValueKind != JsonValueKind.Object ||
-                    !root.TryGetProperty("fileId", out var id) ||
-                    id.ValueKind != JsonValueKind.String ||
-                    !int.TryParse(id.GetString(), out fileId))
-                {
-                    return false;
-                }
-
-                fromDownloadClient = root.TryGetProperty("downloadClient", out var client) && client.ValueKind == JsonValueKind.String;
-
-                return true;
-            }
-            catch (JsonException)
-            {
-                return false;
-            }
+            return int.TryParse(values?.GetValueOrDefault("fileId"), out fileId);
         }
 
         private sealed record HistoryEvent(DateTime Date, string DownloadId, string Title);

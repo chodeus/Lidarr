@@ -39,7 +39,7 @@ namespace NzbDrone.Core.Test.Datastore.Migration
 
         private void GivenGrab(backfill_track_file_grab_title c, string downloadId, DateTime date, string title)
         {
-            GivenHistory(c, 1, downloadId, date, title, new Dictionary<string, string> { ["Indexer"] = "Indexer" });
+            GivenHistory(c, 1, downloadId, date, title, ToStoredData(new Dictionary<string, string> { ["Indexer"] = "Indexer" }));
         }
 
         private void GivenImport(backfill_track_file_grab_title c, int fileId, string downloadId, DateTime date, string downloadClient = "Client")
@@ -61,30 +61,19 @@ namespace NzbDrone.Core.Test.Datastore.Migration
 
         private void GivenImport(backfill_track_file_grab_title c, string data, string downloadId, DateTime date)
         {
-            c.Insert.IntoTable("History").Row(new
-            {
-                EventType = 3,
-                DownloadId = downloadId,
-                Date = date,
-                SourceTitle = "01 Track",
-                Quality = new QualityModel(Quality.FLAC).ToJson(),
-                Data = data,
-                ArtistId = 1,
-                AlbumId = 1,
-                TrackId = 1
-            });
+            GivenHistory(c, 3, downloadId, date, "01 Track", data);
         }
 
-        private void GivenHistory(backfill_track_file_grab_title c, int eventType, string downloadId, DateTime date, string title, Dictionary<string, string> data)
+        private void GivenHistory(backfill_track_file_grab_title c, int eventType, string downloadId, DateTime date, string sourceTitle, string data)
         {
             c.Insert.IntoTable("History").Row(new
             {
                 EventType = eventType,
                 DownloadId = downloadId,
                 Date = date,
-                SourceTitle = title,
+                SourceTitle = sourceTitle,
                 Quality = new QualityModel(Quality.FLAC).ToJson(),
-                Data = ToStoredData(data),
+                Data = data,
                 ArtistId = 1,
                 AlbumId = 1,
                 TrackId = 0
@@ -255,6 +244,7 @@ namespace NzbDrone.Core.Test.Datastore.Migration
 
         [TestCase("not json")]
         [TestCase("")]
+        [TestCase("null")]
         [TestCase("[]")]
         [TestCase("{}")]
         [TestCase("{\"fileId\": null}")]

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using Dapper;
 using NzbDrone.Common;
 using NzbDrone.Common.EnvironmentInfo;
 using NzbDrone.Core.Datastore;
@@ -19,6 +20,7 @@ namespace NzbDrone.Core.MediaFiles
         List<TrackFile> GetFilesWithBasePath(string path);
         List<TrackFile> GetFileWithPath(List<string> paths);
         TrackFile GetFileWithPath(string path);
+        List<TrackFile> GetFilesByPaths(List<string> paths);
         void DeleteFilesByAlbum(int albumId);
         void UnlinkFilesByAlbum(int albumId);
     }
@@ -26,7 +28,7 @@ namespace NzbDrone.Core.MediaFiles
     public class MediaFileRepository : BasicRepository<TrackFile>, IMediaFileRepository
     {
         // SQLite takes one parameter per path: stays under its 999 limit before 3.32
-        private const int PathBatchSize = 500;
+        private const int BatchSize = 500;
 
         public MediaFileRepository(IMainDatabase database, IEventAggregator eventAggregator)
             : base(database, eventAggregator)
@@ -131,22 +133,55 @@ namespace NzbDrone.Core.MediaFiles
 
         public List<TrackFile> GetFileWithPath(List<string> paths)
         {
-            // Windows matches paths ignoring case, which an IN list cannot: it reads every row
+            var found = new List<TrackFile>();
+
+            // Windows matches paths ignoring case, which an IN list cannot: it reads every saved path
             if (!OsInfo.IsWindows)
             {
-                var candidates = PathBatches(paths.SelectMany(Spellings))
+                var candidates = Batches(paths.SelectMany(Spellings))
                     .SelectMany(batch => QueryWithTracks(new SqlBuilder(_database.DatabaseType).Where<TrackFile>(x => batch.Contains(x.Path))));
                 var matches = MatchPaths(candidates, paths);
                 var matched = matches.Select(x => x.Requested).ToHashSet();
+                found = matches.Select(x => x.File).ToList();
 
-                // PathEquals also matches spellings an IN list cannot name (mixed Unicode forms, unclean saved paths): a path with no row reads every row
+                // PathEquals also matches spellings an IN list cannot name (mixed Unicode forms, unclean saved paths): a path with no row reads every saved path
                 if (paths.All(matched.Contains))
                 {
-                    return matches.Select(x => x.File).ToList();
+                    return found;
                 }
             }
 
-            return MatchPaths(QueryWithTracks(new SqlBuilder(_database.DatabaseType)), paths).Select(x => x.File).ToList();
+            var read = found.Select(x => x.Id).ToHashSet();
+
+            return found.Concat(GetFilesById(MatchingIds(paths).Where(id => !read.Contains(id)))).ToList();
+        }
+
+        public List<TrackFile> GetFilesByPaths(List<string> paths)
+        {
+            return GetFilesById(MatchingIds(paths));
+        }
+
+        // Reads only Id and Path of every row, so it finds a file's rows in every spelling PathEquals accepts
+        private List<int> MatchingIds(List<string> paths)
+        {
+            const string sql = "SELECT \"Id\" AS \"Key\", \"Path\" AS \"Value\" FROM \"TrackFiles\"";
+            var requested = paths.ToHashSet(PathEqualityComparer.Instance);
+            SqlBuilderExtensions.LogQuery(sql, null);
+
+            using (var conn = _database.OpenConnection())
+            {
+                return conn.Query<KeyValuePair<int, string>>(sql)
+                    .Where(x => requested.Contains(x.Value))
+                    .Select(x => x.Key)
+                    .ToList();
+            }
+        }
+
+        private List<TrackFile> GetFilesById(IEnumerable<int> ids)
+        {
+            return Batches(ids)
+                .SelectMany(batch => QueryWithTracks(new SqlBuilder(_database.DatabaseType).Where<TrackFile>(x => batch.Contains(x.Id))))
+                .ToList();
         }
 
         private static List<(TrackFile File, string Requested)> MatchPaths(IEnumerable<TrackFile> files, List<string> paths)
@@ -154,9 +189,9 @@ namespace NzbDrone.Core.MediaFiles
             return files.Join(paths, x => x.Path, x => x, (file, path) => (file, path), PathEqualityComparer.Instance).ToList();
         }
 
-        private static IEnumerable<List<string>> PathBatches(IEnumerable<string> paths)
+        private static IEnumerable<List<T>> Batches<T>(IEnumerable<T> items)
         {
-            return paths.Distinct().Chunk(PathBatchSize).Select(chunk => chunk.ToList());
+            return items.Distinct().Chunk(BatchSize).Select(chunk => chunk.ToList());
         }
 
         // PathEquals compares Unicode-normalized paths, so a saved path may be in either form

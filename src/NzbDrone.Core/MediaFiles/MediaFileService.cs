@@ -179,15 +179,14 @@ namespace NzbDrone.Core.MediaFiles
 
         public ILookup<string, TrackFile> GetFilesByPaths(List<string> paths)
         {
-            // Windows reads every row for any request, even an empty one
+            // The repository reads every saved path for any request, even an empty one
             if (!paths.Any())
             {
                 return Array.Empty<TrackFile>().ToLookup(x => x.Path);
             }
 
             // Mapped rows first, then oldest: callers take a file's saved values from its first row
-            return _mediaFileRepository.GetFileWithPath(paths)
-                .DistinctBy(x => x.Id)
+            return _mediaFileRepository.GetFilesByPaths(paths)
                 .OrderBy(x => x.AlbumId == 0)
                 .ThenBy(x => x.Id)
                 .ToLookup(x => x.Path, PathEqualityComparer.Instance);

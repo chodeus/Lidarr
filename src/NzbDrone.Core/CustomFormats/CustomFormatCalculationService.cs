@@ -20,7 +20,12 @@ namespace NzbDrone.Core.CustomFormats
         List<CustomFormat> ParseCustomFormat(EntityHistory history, Artist artist);
         List<CustomFormat> ParseCustomFormat(LocalTrack localTrack);
 
-        // CustomFormatCalculationService gives every file the album's size, as a release has; these fallbacks read each file by its own
+        // CustomFormatCalculationService gives every file the album's size, as a release has; these fallbacks read each file by its own name and size
+        List<CustomFormat> ParseCustomFormat(LocalTrack localTrack, string fileName, long size)
+        {
+            return ParseCustomFormat(localTrack);
+        }
+
         List<List<CustomFormat>> ParseCustomFormats(List<TrackFile> albumFiles, Artist artist)
         {
             return albumFiles.Select(f => ParseCustomFormat(f, artist)).ToList();
@@ -125,7 +130,12 @@ namespace NzbDrone.Core.CustomFormats
 
         public List<CustomFormat> ParseCustomFormat(LocalTrack localTrack)
         {
-            return ParseCustomFormat(localTrack, _formatService.All(), localTrack.Size);
+            return ParseCustomFormat(localTrack, Path.GetFileName(localTrack.Path), localTrack.Size);
+        }
+
+        public List<CustomFormat> ParseCustomFormat(LocalTrack localTrack, string fileName, long size)
+        {
+            return ParseCustomFormat(localTrack, fileName, _formatService.All(), size);
         }
 
         public List<List<CustomFormat>> ParseCustomFormats(List<LocalTrack> albumTracks)
@@ -133,10 +143,11 @@ namespace NzbDrone.Core.CustomFormats
             var allCustomFormats = _formatService.All();
             var albumSize = albumTracks.Sum(t => t.Size);
 
-            return albumTracks.Select(t => ParseCustomFormat(t, allCustomFormats, albumSize)).ToList();
+            return albumTracks.Select(t => ParseCustomFormat(t, Path.GetFileName(t.Path), allCustomFormats, albumSize)).ToList();
         }
 
-        private static List<CustomFormat> ParseCustomFormat(LocalTrack localTrack, List<CustomFormat> allCustomFormats, long size)
+        // ReleaseTitle stays the grab title or original name; fileName may be a renamed path with a medium folder
+        private static List<CustomFormat> ParseCustomFormat(LocalTrack localTrack, string fileName, List<CustomFormat> allCustomFormats, long size)
         {
             var albumInfo = new ParsedAlbumInfo
             {
@@ -151,7 +162,7 @@ namespace NzbDrone.Core.CustomFormats
                 AlbumInfo = albumInfo,
                 Artist = localTrack.Artist,
                 Size = size,
-                Filename = Path.GetFileName(localTrack.Path),
+                Filename = Path.GetFileName(fileName),
                 IndexerFlags = localTrack.IndexerFlags,
             };
 

@@ -14,7 +14,9 @@ namespace NzbDrone.Core.Datastore.Migration
     {
         private const int Grabbed = 1;
         private const int TrackFileImported = 3;
-        private const int UpdateBatchSize = 500;
+
+        // Two parameters per file: SQLite before 3.32 takes at most 999
+        private const int UpdateBatchSize = 400;
 
         protected override void MainDbUpgrade()
         {
@@ -29,23 +31,13 @@ namespace NzbDrone.Core.Datastore.Migration
 
             // Mirrors MostRecentGrab at import time: the latest grab no later than the import
             var updates = imports
-                .Select(x => new
-                {
-                    Id = x.Key,
-                    SceneName = grabs[x.Value.DownloadId].Where(g => g.Date <= x.Value.Date).MaxBy(g => g.Date)?.Title
-                })
+                .Select(x => (Id: x.Key, SceneName: grabs[x.Value.DownloadId].Where(g => g.Date <= x.Value.Date).MaxBy(g => g.Date)?.Title))
                 .Where(x => x.SceneName != null)
                 .ToList();
 
-            // Dapper sends a list to Postgres as one array parameter
-            var idIn = conn.GetType().FullName == "Npgsql.NpgsqlConnection" ? "= ANY (@Ids)" : "IN @Ids";
-
-            foreach (var title in updates.GroupBy(x => x.SceneName))
+            foreach (var batch in updates.Chunk(UpdateBatchSize))
             {
-                foreach (var ids in title.Select(x => x.Id).Chunk(UpdateBatchSize))
-                {
-                    conn.Execute($"UPDATE \"TrackFiles\" SET \"SceneName\" = @SceneName WHERE \"Id\" {idIn}", new { SceneName = title.Key, Ids = ids }, transaction: tran);
-                }
+                SetSceneNames(conn, tran, batch);
             }
 
             _logger.Info("Filled the grab title from download history for {0} of {1} track files without one", updates.Count, untitled.Count);
@@ -104,6 +96,22 @@ namespace NzbDrone.Core.Datastore.Migration
             }
 
             return grabs.ToLookup(x => x.DownloadId);
+        }
+
+        private static void SetSceneNames(IDbConnection conn, IDbTransaction tran, (int Id, string SceneName)[] files)
+        {
+            var parameters = new DynamicParameters();
+
+            for (var i = 0; i < files.Length; i++)
+            {
+                parameters.Add($"Id{i}", files[i].Id);
+                parameters.Add($"SceneName{i}", files[i].SceneName);
+            }
+
+            var cases = string.Join(" ", files.Select((_, i) => $"WHEN @Id{i} THEN @SceneName{i}"));
+            var ids = string.Join(", ", files.Select((_, i) => $"@Id{i}"));
+
+            conn.Execute($"UPDATE \"TrackFiles\" SET \"SceneName\" = CASE \"Id\" {cases} END WHERE \"Id\" IN ({ids})", parameters, transaction: tran);
         }
 
         private static bool TryReadImport(string data, out int fileId, out bool fromDownloadClient)

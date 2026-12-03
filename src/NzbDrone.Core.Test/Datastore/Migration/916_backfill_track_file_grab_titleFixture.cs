@@ -112,11 +112,13 @@ namespace NzbDrone.Core.Test.Datastore.Migration
             var db = WithMigrationTestDb(c =>
             {
                 GivenTrackFile(c, 1, "Saved Title");
+                GivenTrackFile(c, 2);
                 GivenGrab(c, "dl1", Imported.AddHours(-1), "Artist - Album [FLAC]");
                 GivenImport(c, 1, "dl1", Imported);
+                GivenImport(c, 2, "dl1", Imported);
             });
 
-            SceneNames(db).Should().Equal(new Dictionary<int, string> { [1] = "Saved Title" });
+            SceneNames(db).Should().Equal(new Dictionary<int, string> { [1] = "Saved Title", [2] = "Artist - Album [FLAC]" });
         }
 
         [Test]
@@ -243,20 +245,19 @@ namespace NzbDrone.Core.Test.Datastore.Migration
         }
 
         [Test]
-        public void should_fill_every_file_of_a_download_larger_than_one_update_batch()
+        public void should_fill_each_file_its_own_title_across_update_batches()
         {
             var db = WithMigrationTestDb(c =>
             {
-                GivenGrab(c, "dl1", Imported.AddHours(-1), "Artist - Discography [FLAC]");
-
-                for (var id = 1; id <= 501; id++)
+                for (var id = 1; id <= 801; id++)
                 {
                     GivenTrackFile(c, id);
-                    GivenImport(c, id, "dl1", Imported);
+                    GivenGrab(c, $"dl{id}", Imported.AddHours(-1), $"Album {id}");
+                    GivenImport(c, id, $"dl{id}", Imported);
                 }
             });
 
-            SceneNames(db).Should().HaveCount(501).And.OnlyContain(x => x.Value == "Artist - Discography [FLAC]");
+            SceneNames(db).Should().HaveCount(801).And.OnlyContain(x => x.Value == $"Album {x.Key}");
         }
 
         [TestCase("not json")]

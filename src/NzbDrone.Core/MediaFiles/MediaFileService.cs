@@ -30,7 +30,7 @@ namespace NzbDrone.Core.MediaFiles
         List<TrackFile> GetFilesWithBasePath(string path);
         List<TrackFile> GetFileWithPath(List<string> path);
         TrackFile GetFileWithPath(string path);
-        List<TrackFile> GetFilesByPaths(List<string> paths);
+        ILookup<string, TrackFile> GetFilesByPaths(List<string> paths);
         void UpdateMediaInfo(List<TrackFile> trackFiles);
     }
 
@@ -177,9 +177,20 @@ namespace NzbDrone.Core.MediaFiles
             return _mediaFileRepository.GetFileWithPath(path);
         }
 
-        public List<TrackFile> GetFilesByPaths(List<string> paths)
+        public ILookup<string, TrackFile> GetFilesByPaths(List<string> paths)
         {
-            return _mediaFileRepository.GetFilesByPaths(paths);
+            // Windows reads every row for any request, even an empty one
+            if (!paths.Any())
+            {
+                return Array.Empty<TrackFile>().ToLookup(x => x.Path);
+            }
+
+            // Mapped rows first, then oldest: callers take a file's saved values from its first row
+            return _mediaFileRepository.GetFileWithPath(paths)
+                .DistinctBy(x => x.Id)
+                .OrderBy(x => x.AlbumId == 0)
+                .ThenBy(x => x.Id)
+                .ToLookup(x => x.Path, PathEqualityComparer.Instance);
         }
 
         public List<TrackFile> GetFilesByArtist(int artistId)

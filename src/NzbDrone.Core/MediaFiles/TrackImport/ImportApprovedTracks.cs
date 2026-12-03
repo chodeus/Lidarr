@@ -146,6 +146,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             var filesToAdd = new List<TrackFile>(qualifiedImports.Count);
             var albumReleasesDict = new Dictionary<int, List<AlbumRelease>>(albumDecisions.Count);
             var trackImportedEvents = new List<TrackImportedEvent>(qualifiedImports.Count);
+            var savedFiles = _mediaFileService.GetFilesByPaths(qualifiedImports.Where(x => x.Item.ExistingFile).Select(x => x.Item.Path).ToList());
 
             foreach (var importDecision in qualifiedImports.OrderBy(e => e.Item.Tracks.Select(track => track.AbsoluteTrackNumber).MinOrDefault())
                                                            .ThenByDescending(e => e.Item.Size))
@@ -201,7 +202,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                         Tracks = localTrack.Tracks
                     };
 
-                    if (downloadClientItem?.DownloadId.IsNotNullOrWhiteSpace() == true)
+                    // A library file keeps the flags it came with (saved, or set in manual import), not this grab's
+                    if (!localTrack.ExistingFile && downloadClientItem?.DownloadId.IsNotNullOrWhiteSpace() == true)
                     {
                         var grabHistory = _historyService.MostRecentGrab(downloadClientItem.DownloadId);
 
@@ -241,13 +243,22 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                     else
                     {
                         // Delete existing files from the DB mapped to this path
-                        var previousFile = _mediaFileService.GetFileWithPath(trackFile.Path);
+                        var previousFiles = savedFiles[trackFile.Path].ToList();
 
-                        if (previousFile != null)
+                        if (previousFiles.Any())
                         {
-                            // A reimport has no grab of its own: keep the title the file was imported with
+                            // A reimport has no grab of its own: keep what the file was imported with
+                            var previousFile = previousFiles.First();
                             trackFile.SceneName = previousFile.SceneName;
-                            _mediaFileService.Delete(previousFile, DeleteMediaFileReason.ManualOverride);
+                            trackFile.OriginalFilePath = previousFile.OriginalFilePath;
+                            trackFile.DateAdded = previousFile.DateAdded;
+
+                            if (trackFile.ReleaseGroup.IsNullOrWhiteSpace())
+                            {
+                                trackFile.ReleaseGroup = previousFile.ReleaseGroup;
+                            }
+
+                            _mediaFileService.DeleteMany(previousFiles, DeleteMediaFileReason.ManualOverride);
                         }
 
                         try

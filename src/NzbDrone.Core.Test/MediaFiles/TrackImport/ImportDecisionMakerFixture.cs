@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.IO.Abstractions;
 using System.IO.Abstractions.TestingHelpers;
 using System.Linq;
+using System.Text;
 using FizzWare.NBuilder;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
+using NzbDrone.Common;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.History;
@@ -134,9 +136,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
                 .Setup(c => c.FilterUnchangedFiles(It.IsAny<List<IFileInfo>>(), It.IsAny<FilterFilesType>()))
                 .Returns((List<IFileInfo> files, FilterFilesType filter) => files);
 
-            Mocker.GetMock<IMediaFileService>()
-                .Setup(c => c.GetFilesByPaths(It.IsAny<List<string>>()))
-                .Returns(new List<TrackFile>());
+            GivenSavedFiles();
 
             Mocker.GetMock<IHistoryService>()
                 .Setup(x => x.Find(It.IsAny<string>(), It.IsAny<EntityHistoryEventType>()))
@@ -481,11 +481,12 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
             result.Single().Item.SceneName.Should().BeNull();
         }
 
+        // Oldest first, as MediaFileService orders them
         private void GivenSavedFiles(params TrackFile[] trackFiles)
         {
             Mocker.GetMock<IMediaFileService>()
                   .Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
-                  .Returns((List<string> paths) => trackFiles.Where(x => paths.Contains(x.Path)).ToList());
+                  .Returns((List<string> paths) => trackFiles.Where(x => paths.Contains(x.Path, PathEqualityComparer.Instance)).ToLookup(x => x.Path, PathEqualityComparer.Instance));
         }
 
         private void GivenIdentifiedWith(params LocalTrack[] joinedLibraryTracks)
@@ -525,6 +526,63 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
             result.Should().HaveCount(2);
             result.Single(x => x.Item.Path == libraryPath).Item.SceneName.Should().Be("Artist - Album (2019) [FLAC] [CD]");
             result.Single(x => x.Item.Path == downloadedPath).Item.SceneName.Should().Be("Artist - Album (2020) [FLAC] [WEB]");
+        }
+
+        [Test]
+        public void should_give_library_files_their_saved_flags_and_downloaded_files_none()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            _artist.Path = @"C:\Music\Artist".AsOsAgnostic();
+            var libraryPath = @"C:\Music\Artist\Album\01 - Track.flac".AsOsAgnostic();
+            var downloadedPath = @"C:\Test\Unsorted\Artist - Album\02 - Track.flac".AsOsAgnostic();
+            GivenAudioFiles(new[] { libraryPath, downloadedPath });
+            GivenIdentifiedWith();
+            GivenSavedFiles(new TrackFile { Path = libraryPath, IndexerFlags = IndexerFlags.Freeleech });
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, GivenDownload("dl-1", "Artist - Album (2020) [FLAC] [WEB]"), new ImportDecisionMakerConfig { NewDownload = true });
+
+            result.Single(x => x.Item.Path == libraryPath).Item.IndexerFlags.Should().Be(IndexerFlags.Freeleech);
+            result.Single(x => x.Item.Path == downloadedPath).Item.IndexerFlags.Should().Be((IndexerFlags)0);
+        }
+
+        [Test]
+        public void should_give_scanned_files_outside_the_artist_folder_their_saved_values()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            _artist.Path = @"C:\Music\Artist".AsOsAgnostic();
+            var path = @"C:\Music\Artist - Album (2019)\01 - Track.flac".AsOsAgnostic();
+            GivenAudioFiles(new[] { path });
+            GivenIdentifiedWith();
+            GivenSavedFiles(new TrackFile { Path = path, SceneName = "Artist - Album (2019) [FLAC] [CD]", IndexerFlags = IndexerFlags.Freeleech });
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, null, new ImportDecisionMakerConfig());
+
+            result.Single().Item.InArtistFolder.Should().BeFalse();
+            result.Single().Item.SceneName.Should().Be("Artist - Album (2019) [FLAC] [CD]");
+            result.Single().Item.IndexerFlags.Should().Be(IndexerFlags.Freeleech);
+        }
+
+        [Test]
+        public void should_take_a_library_files_saved_values_from_its_oldest_row()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            _artist.Path = @"C:\Music\Artist".AsOsAgnostic();
+            var libraryPath = @"C:\Music\Artist\Álbum\01 - Tráck.flac".AsOsAgnostic();
+            GivenAudioFiles(new[] { libraryPath.Normalize(NormalizationForm.FormC) });
+            GivenIdentifiedWith();
+            GivenSavedFiles(new TrackFile { Path = libraryPath.Normalize(NormalizationForm.FormD), SceneName = "Artist - Album (2019) [FLAC] [CD]", IndexerFlags = IndexerFlags.Freeleech },
+                            new TrackFile { Path = libraryPath.Normalize(NormalizationForm.FormC) });
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, null, new ImportDecisionMakerConfig());
+
+            result.Single().Item.SceneName.Should().Be("Artist - Album (2019) [FLAC] [CD]");
+            result.Single().Item.IndexerFlags.Should().Be(IndexerFlags.Freeleech);
         }
 
         [Test]

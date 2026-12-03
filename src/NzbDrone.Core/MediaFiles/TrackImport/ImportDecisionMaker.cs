@@ -171,7 +171,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             var releases = _identificationService.Identify(localTracks, idOverrides, config);
 
             // Must follow Identify: it re-augments a file already in the library, which clears SceneName
-            SetSceneNames(releases.SelectMany(x => x.LocalTracks).ToList(), itemInfo.DownloadClientItem);
+            SetSavedOrGrabValues(releases.SelectMany(x => x.LocalTracks).ToList(), itemInfo.DownloadClientItem, config.NewDownload);
 
             var albums = releases.GroupBy(x => x.AlbumRelease?.Album?.Value.ForeignAlbumId);
 
@@ -218,17 +218,21 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             return decisions;
         }
 
-        private void SetSceneNames(List<LocalTrack> localTracks, DownloadClientItem downloadClientItem)
+        private void SetSavedOrGrabValues(List<LocalTrack> localTracks, DownloadClientItem downloadClientItem, bool newDownload)
         {
-            var libraryTracks = localTracks.Where(x => x.InArtistFolder).ToList();
+            // A scan keeps every file in place; manual import keeps those in the artist folder
+            var libraryTracks = localTracks.Where(x => !newDownload || x.InArtistFolder).ToList();
 
             if (libraryTracks.Any())
             {
-                var savedFiles = _mediaFileService.GetFilesByPaths(libraryTracks.Select(x => x.Path).ToList()).ToDictionary(x => x.Path);
+                var savedFiles = _mediaFileService.GetFilesByPaths(libraryTracks.Select(x => x.Path).ToList());
 
                 foreach (var localTrack in libraryTracks)
                 {
-                    localTrack.SceneName = savedFiles.GetValueOrDefault(localTrack.Path)?.SceneName;
+                    var savedFile = savedFiles[localTrack.Path].FirstOrDefault();
+
+                    localTrack.SceneName = savedFile?.SceneName;
+                    localTrack.IndexerFlags = savedFile?.IndexerFlags ?? 0;
                 }
             }
 

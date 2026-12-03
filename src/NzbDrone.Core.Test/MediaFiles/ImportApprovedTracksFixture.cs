@@ -6,6 +6,7 @@ using FizzWare.NBuilder;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
+using NzbDrone.Common;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
@@ -89,6 +90,15 @@ namespace NzbDrone.Core.Test.MediaFiles
             Mocker.GetMock<IMediaFileService>()
                 .Setup(s => s.GetFilesByAlbum(It.IsAny<int>()))
                 .Returns(new List<TrackFile>());
+
+            GivenSavedFiles();
+        }
+
+        private void GivenSavedFiles(params TrackFile[] trackFiles)
+        {
+            Mocker.GetMock<IMediaFileService>()
+                .Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
+                .Returns(trackFiles.ToLookup(x => x.Path, PathEqualityComparer.Instance));
         }
 
         [Test]
@@ -210,16 +220,15 @@ namespace NzbDrone.Core.Test.MediaFiles
         [Test]
         public void should_delete_existing_trackfiles_with_the_same_path()
         {
-            Mocker.GetMock<IMediaFileService>()
-                .Setup(s => s.GetFileWithPath(It.IsAny<string>()))
-                .Returns(Builder<TrackFile>.CreateNew().Build());
-
             var track = _approvedDecisions.First();
+            var saved = Builder<TrackFile>.CreateNew().With(f => f.Path = track.Item.Path).Build();
+            GivenSavedFiles(saved);
+
             track.Item.ExistingFile = true;
             Subject.Import(new List<ImportDecision<LocalTrack>> { track }, false);
 
             Mocker.GetMock<IMediaFileService>()
-                .Verify(v => v.Delete(It.IsAny<TrackFile>(), DeleteMediaFileReason.ManualOverride), Times.Once());
+                .Verify(v => v.DeleteMany(It.Is<List<TrackFile>>(l => l.Single() == saved), DeleteMediaFileReason.ManualOverride), Times.Once());
         }
 
         [Test]

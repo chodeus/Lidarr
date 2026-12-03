@@ -53,7 +53,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             localTrack.OriginalFileNameCustomFormatScore = profile?.CalculateCustomFormatScore(localTrack.OriginalFileNameCustomFormats) ?? 0;
         }
 
-        // Score a file by its own name when it has no new one: unmatched, or its name can't be built (the import reports that error)
+        // A file matched to no track, or whose new name can't be built, is scored by its own name
         private string BuildFileName(LocalTrack localTrack)
         {
             if (localTrack.Album == null || localTrack.Release == null || !localTrack.Tracks.Any())

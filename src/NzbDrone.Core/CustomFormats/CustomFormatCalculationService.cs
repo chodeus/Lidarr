@@ -20,7 +20,7 @@ namespace NzbDrone.Core.CustomFormats
         List<CustomFormat> ParseCustomFormat(EntityHistory history, Artist artist);
         List<CustomFormat> ParseCustomFormat(LocalTrack localTrack);
 
-        // CustomFormatCalculationService gives every file the album's size, as a release has; these fallbacks read each file by its own name and size
+        // Fallbacks for other implementers score each file's own name and size; CustomFormatCalculationService uses the name and size passed, and a list's album size
         List<CustomFormat> ParseCustomFormat(LocalTrack localTrack, string fileName, long size)
         {
             return ParseCustomFormat(localTrack);

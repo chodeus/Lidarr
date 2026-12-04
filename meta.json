@@ -13,7 +13,7 @@
   "upstream_tag": "alpinevpn",
   "upstream_tag_sha": "alpinevpn-fc6b883",
   "upstream_tag_sha__command": "json=$(cat meta.json) && upstream_image=$(jq -re '.upstream_image' <<< \"${json}\") && upstream_image_base=$(basename \"${upstream_image}\") && upstream_tag=$(jq -re '.upstream_tag' <<< \"${json}\") && tags_json=$(curl -fsSL \"https://hotio.dev/containers/${upstream_image_base}-tags.json\") && commit_sha=$(jq -re --arg tag \"${upstream_tag}\" '.[$tag].commit_sha' <<< \"${tags_json}\") && upstream_tag_sha=${upstream_tag}-${commit_sha:0:7} && echo \"${upstream_tag_sha}\"",
-  "version": "4.0.0-fddd87f-010ac0f",
+  "version": "4.0.0-fddd87f-29e1b17",
   "version__command": "lidarr_sha=$(jq -re '.lidarr_sha' < meta.json) && pr=$(jq -re '.pr_shas' < meta.json | git hash-object --stdin) && major=$(curl -fsSL \"https://raw.githubusercontent.com/$(jq -re '.lidarr_repo' < meta.json)/${lidarr_sha}/azure-pipelines.yml\" | sed -n \"s/^ *majorVersion: '\\([0-9.]*\\)'.*/\\1/p\") && test -n \"${major}\" && echo \"${major}-${lidarr_sha:0:7}-${pr:0:7}\"",
   "version_branch": "nightly"
 }

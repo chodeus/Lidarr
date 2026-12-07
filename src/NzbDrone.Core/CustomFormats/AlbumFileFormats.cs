@@ -8,7 +8,7 @@ namespace NzbDrone.Core.CustomFormats
 {
     public static class AlbumFileFormats
     {
-        // An album's files read by the album's size, as its grab was; files with the same quality and score count once
+        // An album's files scored together by ParseCustomFormats; files with the same quality and score count once
         public static List<(QualityModel Quality, List<CustomFormat> CustomFormats)> ParseAlbumQualities(this ICustomFormatCalculationService formatService, List<TrackFile> albumFiles, Artist artist)
         {
             var qualityProfile = artist.QualityProfile.Value;

@@ -63,7 +63,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
                 return false;
             }
 
-            // Each file's formats as the import scored them (LocalTrackCustomFormatCalculationService), by its album's size
+            // Each file's formats as the import scored them (LocalTrackCustomFormatCalculationService)
             return incoming.DistinctBy(x => (x.Quality, profile.CalculateCustomFormatScore(x.CustomFormats)))
                            .All(x => _upgradeDiskSpecification.IsUpgrade(artist, existingFiles, x.Quality, x.CustomFormats));
         }

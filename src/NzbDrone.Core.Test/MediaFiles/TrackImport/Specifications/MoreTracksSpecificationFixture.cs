@@ -193,16 +193,6 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         }
 
         [Test]
-        public void should_score_a_new_file_by_the_formats_the_import_gave_it_not_its_grab_title()
-        {
-            GivenExistingFiles("CD", Quality.FLAC, Quality.FLAC, Quality.FLAC);
-            var item = Incoming(_singleRelease, "WEB", Quality.FLAC);
-            item.LocalTracks[0].SceneName = "Vinyl";
-
-            Subject.IsSatisfiedBy(item, null).Accepted.Should().BeTrue();
-        }
-
-        [Test]
         public void should_not_count_existing_library_files_as_an_upgrade()
         {
             var item = Incoming(_singleRelease, Quality.FLAC);

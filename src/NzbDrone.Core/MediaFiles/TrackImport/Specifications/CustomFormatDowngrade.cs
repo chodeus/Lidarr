@@ -27,6 +27,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
             return localTrack.Path.PathEquals(trackFile.Path);
         }
 
+        public static List<LocalTrack> NewFiles(List<LocalTrack> localTracks, List<TrackFile> currentFiles)
+        {
+            return localTracks.Where(x => !currentFiles.Any(f => IsOwnFile(x, f))).ToList();
+        }
+
         // For a new file at the same quality as the file it replaces (Sonarr's import check): a lower score is refused, an equal one imports
         public static Decision Check(QualityProfile qualityProfile, LocalTrack newFile, List<CustomFormat> currentFormats, Logger logger)
         {

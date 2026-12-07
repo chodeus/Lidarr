@@ -33,7 +33,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
             }
 
             var downloadPropersAndRepacks = _configService.DownloadPropersAndRepacks;
-            var qualityComparer = new QualityModelComparer(localTrack.Artist.QualityProfile);
+            var qualityProfile = localTrack.Artist.QualityProfile.Value;
+            var qualityComparer = new QualityModelComparer(qualityProfile);
+            long? albumSize = null;
 
             foreach (var track in localTrack.Tracks.Where(e => e.TrackFileId > 0))
             {
@@ -58,6 +60,20 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
                 {
                     _logger.Debug("This file isn't a quality upgrade for all tracks. Skipping {0}", localTrack.Path);
                     return Decision.Reject("Not an upgrade for existing track file(s)");
+                }
+
+                if (qualityCompare == 0 && !CustomFormatDowngrade.IsOwnFile(localTrack, trackFile))
+                {
+                    // Size formats see the release's saved files summed, not this file alone
+                    albumSize ??= CustomFormatDowngrade.ReleaseFiles(localTrack.Release).Sum(x => x.Size);
+
+                    var currentFormats = _customFormatCalculationService.ParseCustomFormat(trackFile, localTrack.Artist, albumSize.Value);
+                    var formatDecision = CustomFormatDowngrade.Check(qualityProfile, localTrack, currentFormats, _logger);
+
+                    if (!formatDecision.Accepted)
+                    {
+                        return formatDecision;
+                    }
                 }
             }
 

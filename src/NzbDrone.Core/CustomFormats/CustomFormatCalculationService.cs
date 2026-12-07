@@ -30,11 +30,6 @@ namespace NzbDrone.Core.CustomFormats
         {
             return albumFiles.Select(f => ParseCustomFormat(f, artist)).ToList();
         }
-
-        List<List<CustomFormat>> ParseCustomFormats(List<LocalTrack> albumTracks)
-        {
-            return albumTracks.Select(t => ParseCustomFormat(t)).ToList();
-        }
     }
 
     public class CustomFormatCalculationService : ICustomFormatCalculationService
@@ -136,14 +131,6 @@ namespace NzbDrone.Core.CustomFormats
         public List<CustomFormat> ParseCustomFormat(LocalTrack localTrack, string fileName, long size)
         {
             return ParseCustomFormat(localTrack, fileName, _formatService.All(), size);
-        }
-
-        public List<List<CustomFormat>> ParseCustomFormats(List<LocalTrack> albumTracks)
-        {
-            var allCustomFormats = _formatService.All();
-            var albumSize = albumTracks.Sum(t => t.Size);
-
-            return albumTracks.Select(t => ParseCustomFormat(t, Path.GetFileName(t.Path), allCustomFormats, albumSize)).ToList();
         }
 
         // ReleaseTitle stays the grab title or original name; fileName may be a renamed path with a medium folder

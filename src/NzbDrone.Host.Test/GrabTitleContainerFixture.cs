@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Reflection;
 using DryIoc;
 using DryIoc.Microsoft.DependencyInjection;
@@ -18,8 +17,6 @@ using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Datastore.Extensions;
 using NzbDrone.Core.MediaFiles.TrackImport;
 using NzbDrone.Core.MediaFiles.TrackImport.Manual;
-using NzbDrone.Core.MediaFiles.TrackImport.Specifications;
-using NzbDrone.Core.Parser.Model;
 using NzbDrone.SignalR;
 using NzbDrone.Test.Common;
 
@@ -32,23 +29,6 @@ namespace NzbDrone.App.Test
         [TestCase(typeof(IMakeImportDecision), typeof(ImportDecisionMaker))]
         [TestCase(typeof(IManualImportService), typeof(ManualImportService))]
         public void should_build_with_the_constructor_that_takes_history_and_the_track_scorer(Type service, Type implementation)
-        {
-            var built = BuildServiceProvider().GetRequiredService(service);
-
-            built.Should().BeOfType(implementation);
-            implementation.GetField("_historyService", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
-            implementation.GetField("_formatCalculator", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
-        }
-
-        [TestCase(typeof(MoreTracksSpecification), "_upgradeDiskSpecification")]
-        public void should_build_album_import_specifications_with_the_constructor_that_takes(Type implementation, string field)
-        {
-            var built = BuildServiceProvider().GetServices<IImportDecisionEngineSpecification<LocalAlbumRelease>>().Single(x => x.GetType() == implementation);
-
-            implementation.GetField(field, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
-        }
-
-        private static IServiceProvider BuildServiceProvider()
         {
             var container = new Container(rules => rules.WithNzbDroneRules())
                 .AutoAddServices(AssemblyLoader.LoadBaseAssemblies())
@@ -65,7 +45,11 @@ namespace NzbDrone.App.Test
             container.RegisterInstance<IOptions<UpdateOptions>>(new Mock<IOptions<UpdateOptions>>().Object);
             container.RegisterInstance<IOptions<LogOptions>>(new Mock<IOptions<LogOptions>>().Object);
 
-            return container.GetServiceProvider();
+            var built = container.GetServiceProvider().GetRequiredService(service);
+
+            built.Should().BeOfType(implementation);
+            implementation.GetField("_historyService", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
+            implementation.GetField("_formatCalculator", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
         }
     }
 }

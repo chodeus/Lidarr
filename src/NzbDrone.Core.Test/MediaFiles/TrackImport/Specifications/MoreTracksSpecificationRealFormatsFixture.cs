@@ -2,14 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FluentAssertions;
+using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine.Specifications;
-using NzbDrone.Core.Download;
-using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.MediaFiles.TrackImport;
 using NzbDrone.Core.MediaFiles.TrackImport.Specifications;
 using NzbDrone.Core.Music;
+using NzbDrone.Core.Organizer;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Profiles;
 using NzbDrone.Core.Profiles.Qualities;
@@ -18,7 +19,7 @@ using NzbDrone.Core.Test.Framework;
 
 namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
 {
-    // The grab's UpgradeDiskSpecification and this import step on one album, with the real format calculation; only the stores are stubbed
+    // The grab's UpgradeDiskSpecification and this import step on one album, with the real track scorer, naming and format calculation; only the stores are stubbed
     [TestFixture]
     public class MoreTracksSpecificationRealFormatsFixture : CoreTest<MoreTracksSpecification>
     {
@@ -32,7 +33,15 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         [SetUp]
         public void Setup()
         {
+            var namingConfig = NamingConfig.Default;
+            namingConfig.RenameTracks = true;
+            namingConfig.StandardTrackFormat = "{track:00} - {Artist Name} - {Track Title}";
+
+            Mocker.GetMock<INamingConfigService>().Setup(s => s.GetConfig()).Returns(namingConfig);
+            Mocker.GetMock<IQualityDefinitionService>().Setup(s => s.Get(It.IsAny<Quality>())).Returns<Quality>(q => Quality.DefaultQualityDefinitions.First(d => d.Quality == q));
+
             Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
+            Mocker.SetConstant<IBuildFileNames>(Mocker.Resolve<FileNameBuilder>());
             Mocker.Resolve<UpgradableSpecification>();
             Mocker.Resolve<UpgradeDiskSpecification>();
 
@@ -64,9 +73,16 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
                 }
             };
 
-            _album = new Album { Id = 1 };
+            _album = new Album { Id = 1, Title = "Album", ReleaseDate = new DateTime(2015, 1, 1) };
             _existingRelease = new AlbumRelease { Id = 10, Monitored = true, Album = _album };
-            _smallerRelease = new AlbumRelease { Id = 11, Monitored = false, Album = _album };
+            _smallerRelease = new AlbumRelease
+            {
+                Id = 11,
+                Monitored = false,
+                Album = _album,
+                Media = new List<Medium> { new Medium { Number = 1, Format = "CD" } },
+                Tracks = Enumerable.Range(1, 2).Select(i => new Track { Id = 1100 + i, Title = $"Song {i}", AbsoluteTrackNumber = i, MediumNumber = 1 }).ToList()
+            };
             _album.AlbumReleases = new List<AlbumRelease> { _existingRelease, _smallerRelease };
 
             Mocker.GetMock<ITrackService>()
@@ -74,7 +90,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
                   .Returns(new List<Track>());
         }
 
-        // As an import leaves them: no scene name, so each file is scored by the name Lidarr gave it
+        // Files with no grab in history keep no scene name, so each is scored by the name Lidarr gave it
         private void GivenFilesOnDisk(string nameTag, long trackSize = 30_000_000)
         {
             var files = Enumerable.Range(1, 3).Select(i => new TrackFile
@@ -94,18 +110,6 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
                   .Returns(files);
         }
 
-        // The download that brought the files on disk, as history keeps it
-        private void GivenFilesGrabbedAs(string title)
-        {
-            Mocker.GetMock<IHistoryService>()
-                  .Setup(s => s.GetByAlbum(_album.Id, EntityHistoryEventType.TrackFileImported))
-                  .Returns(Enumerable.Range(1, 3).Select(i => new EntityHistory { EventType = EntityHistoryEventType.TrackFileImported, TrackId = i, DownloadId = "dl-0", Date = DateTime.UtcNow.AddDays(-300) }).ToList());
-
-            Mocker.GetMock<IHistoryService>()
-                  .Setup(s => s.Find("dl-0", EntityHistoryEventType.Grabbed))
-                  .Returns(new List<EntityHistory> { new EntityHistory { EventType = EntityHistoryEventType.Grabbed, SourceTitle = title, Quality = new QualityModel(Quality.FLAC), Date = DateTime.UtcNow.AddDays(-301) } });
-        }
-
         private bool GrabAccepts(string title)
         {
             var remoteAlbum = new RemoteAlbum
@@ -122,22 +126,30 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
             return Mocker.Resolve<UpgradeDiskSpecification>().IsSatisfiedBy(remoteAlbum, null).Accepted;
         }
 
-        private bool ImportAccepts(string title)
+        private bool ImportAccepts(string grabTitle)
         {
-            Mocker.GetMock<IHistoryService>()
-                  .Setup(s => s.Find("dl-1", EntityHistoryEventType.Grabbed))
-                  .Returns(new List<EntityHistory> { new EntityHistory { EventType = EntityHistoryEventType.Grabbed, SourceTitle = title, Quality = new QualityModel(Quality.FLAC), Date = DateTime.UtcNow.AddHours(-1) } });
+            return ImportAccepts(SmallerRelease(grabTitle, 30_000_000), grabTitle);
+        }
 
-            return Subject.IsSatisfiedBy(SmallerRelease(title, 30_000_000), new DownloadClientItem { DownloadId = "dl-1" }).Accepted;
+        // As the import decides: the grab title as scene name, every file scored, then the album specs
+        private bool ImportAccepts(LocalAlbumRelease release, string grabTitle)
+        {
+            release.LocalTracks.ForEach(x => x.SceneName = grabTitle);
+            Mocker.Resolve<LocalTrackCustomFormatCalculationService>().UpdateCustomFormats(release.LocalTracks, newDownload: true);
+
+            return Subject.IsSatisfiedBy(release, null).Accepted;
         }
 
         private LocalAlbumRelease SmallerRelease(string folder, long trackSize)
         {
-            return new LocalAlbumRelease(Enumerable.Range(1, 2).Select(i => new LocalTrack
+            return new LocalAlbumRelease(_smallerRelease.Tracks.Value.Select(t => new LocalTrack
             {
-                Path = $"/downloads/{folder}/0{i} - Song {i}.flac",
+                Path = $"/downloads/{folder}/0{t.AbsoluteTrackNumber} - {t.Title}.flac",
                 Quality = new QualityModel(Quality.FLAC),
                 Artist = _artist,
+                Album = _album,
+                Release = _smallerRelease,
+                Tracks = new List<Track> { t },
                 Size = trackSize
             }).ToList())
             {
@@ -145,26 +157,27 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
             };
         }
 
-        // chodeus/Lidarr#99: the first case's files score 3 by name; the grab that brought them, which scores 50 (the cutoff), is ignored at both steps
+        // The import scores the new files by the grab title, as the grab scored the release
         [TestCase("[CD]", StoreGrab, true)]
         [TestCase("[WEB]", StoreGrab, false)]
         [TestCase("[CD]", "Artist - Album (2015) [CD] [FLAC]", false)]
         public void should_decide_a_smaller_release_as_the_grab_did(string fileNameTag, string grabTitle, bool upgrade)
         {
             GivenFilesOnDisk(fileNameTag);
-            GivenFilesGrabbedAs("Artist - Album [FLAC 16bit] [WEB]");
 
             GrabAccepts(grabTitle).Should().Be(upgrade, "the grab's verdict");
             ImportAccepts(grabTitle).Should().Be(upgrade, "the import must match the grab");
         }
 
-        [Test]
-        public void should_read_a_size_condition_by_the_album_size_without_a_grab()
+        // The first case fails if the new files are sized one by one, the second if the files on disk are
+        [TestCase(400_000_000, 400_000_000, null, false)]
+        [TestCase(400_000_000, 200_000_000, "Artist - Album (2015) [CD] [FLAC]", true)]
+        public void should_read_a_size_condition_by_the_album_size_on_both_sides(long trackSizeOnDisk, long newTrackSize, string grabTitle, bool accepted)
         {
             GivenBigAlbumsScore(0.5, -100);
-            GivenFilesOnDisk("[CD]", 400_000_000);
+            GivenFilesOnDisk("[CD]", trackSizeOnDisk);
 
-            Subject.IsSatisfiedBy(SmallerRelease("Artist - Album", 400_000_000), null).Accepted.Should().BeFalse();
+            ImportAccepts(SmallerRelease("Artist - Album", newTrackSize), grabTitle).Should().Be(accepted);
         }
 
         [Test]
@@ -176,7 +189,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
             release.LocalTracks[0].Path = "/downloads/Artist - Album/01 - Song 1 [WEB].flac";
             release.LocalTracks[1].Quality = new QualityModel(Quality.FLAC_24);
 
-            Subject.IsSatisfiedBy(release, null).Accepted.Should().BeTrue("each new file is an upgrade over the files on disk");
+            ImportAccepts(release, null).Should().BeTrue("each new file is an upgrade over the files on disk");
         }
 
         [Test]

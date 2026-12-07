@@ -51,10 +51,10 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
         // UpgradeDiskSpecification's per-file test, passed by every new file with the formats it will have on disk
         private bool IsAllowedSmallerReleaseUpgrade(LocalAlbumRelease item, List<Track> existingTracks)
         {
-            // Library files joined in by a rescan are the existing files, not an upgrade to them.
-            var existingPaths = item.ExistingTracks?.Select(x => x.Path).ToHashSet() ?? new HashSet<string>();
-            var incoming = item.LocalTracks.Where(x => !existingPaths.Contains(x.Path)).ToList();
             var existingFiles = existingTracks.Select(x => x.TrackFile?.Value).DistinctBy(x => x?.Id).ToList();
+
+            // Library files joined in by a rescan are the existing files, not an upgrade to them.
+            var incoming = CustomFormatDowngrade.NewFiles(item.LocalTracks, existingFiles.Where(x => x != null).ToList());
             var artist = incoming.FirstOrDefault()?.Artist;
             var profile = artist?.QualityProfile?.Value;
 

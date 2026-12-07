@@ -72,7 +72,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
 
             List<(QualityModel Quality, List<CustomFormat> CustomFormats)> currentQualities = null;
 
-            foreach (var newFile in item.LocalTracks.Where(x => !currentFiles.Any(f => CustomFormatDowngrade.IsOwnFile(x, f))))
+            foreach (var newFile in CustomFormatDowngrade.NewFiles(item.LocalTracks, currentFiles))
             {
                 currentQualities ??= _formatService.ParseAlbumQualities(currentFiles, artist);
 

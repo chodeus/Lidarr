@@ -48,7 +48,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
             return Decision.Accept();
         }
 
-        // UpgradeDiskSpecification's per-file test, passed by every new file, so a release grabbed as an upgrade can import
+        // UpgradeDiskSpecification's per-file test, passed by every new file with the formats it will have on disk
         private bool IsAllowedSmallerReleaseUpgrade(LocalAlbumRelease item, List<Track> existingTracks)
         {
             // Library files joined in by a rescan are the existing files, not an upgrade to them.

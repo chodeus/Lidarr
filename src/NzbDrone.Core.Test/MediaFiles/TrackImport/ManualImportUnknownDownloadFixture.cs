@@ -53,6 +53,9 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
             Mocker.GetMock<IUpgradeMediaFiles>()
                   .Setup(s => s.UpgradeTrackFile(It.IsAny<TrackFile>(), It.IsAny<LocalTrack>(), It.IsAny<bool>()))
                   .Returns(new TrackFileMoveResult());
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.Find(It.IsAny<string>(), It.IsAny<EntityHistoryEventType>()))
+                  .Returns(new List<EntityHistory>());
 
             Mocker.SetConstant<IImportApprovedTracks>(Mocker.Resolve<ImportApprovedTracks>());
         }

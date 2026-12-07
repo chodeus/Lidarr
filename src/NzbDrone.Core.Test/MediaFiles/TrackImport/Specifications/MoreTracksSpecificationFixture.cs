@@ -203,6 +203,18 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         }
 
         [Test]
+        public void should_not_count_a_library_file_saved_in_another_unicode_form_as_an_upgrade()
+        {
+            var savedFile = _existingRelease.Tracks.Value[0].TrackFile.Value;
+            savedFile.Path = "/music/Artist/Café/1.flac";
+
+            var item = Incoming(_singleRelease, Quality.MP3_320, Quality.FLAC);
+            item.LocalTracks[0].Path = "/music/Artist/Café/1.flac";
+
+            Subject.IsSatisfiedBy(item, null).Accepted.Should().BeTrue();
+        }
+
+        [Test]
         public void should_reject_a_smaller_release_when_an_existing_track_has_lost_its_saved_file()
         {
             _existingRelease.Tracks.Value[2].TrackFile = new LazyLoaded<TrackFile>(null);

@@ -227,5 +227,13 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
 
             new AlbumUpgradeSpecification(TestLogger).IsSatisfiedBy(Incoming(_newRelease, NewFile(1, Quality.FLAC, new List<CustomFormat> { _cd })), null).Accepted.Should().BeTrue();
         }
+
+        [Test]
+        public void should_still_reject_a_lower_quality_when_built_with_develops_constructor()
+        {
+            GivenCurrentFiles(SavedFile(1, Quality.FLAC, "Artist - Album (2015) [FLAC]"));
+
+            new AlbumUpgradeSpecification(TestLogger).IsSatisfiedBy(Incoming(_newRelease, NewFile(1, Quality.MP3_320, new List<CustomFormat> { _web })), null).Reason.Should().Be("Not an upgrade for existing album file(s)");
+        }
     }
 }

@@ -58,12 +58,11 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
 
                     _logger.Debug("Comparing file quality with report. Existing files contain {0}", currentQualities.ConcatToString());
 
-                    var cutoffNotMet = trackFiles.Zip(_formatService.ParseCustomFormats(trackFiles, subject.Artist), (f, customFormats) => (f.Quality, CustomFormats: customFormats))
-                                                 .DistinctBy(f => (f.Quality, qualityProfile.CalculateCustomFormatScore(f.CustomFormats)))
-                                                 .Any(f => _upgradableSpecification.CutoffNotMet(qualityProfile,
-                                                                                                 new List<QualityModel> { f.Quality },
-                                                                                                 f.CustomFormats,
-                                                                                                 subject.ParsedAlbumInfo.Quality));
+                    var cutoffNotMet = _formatService.ParseAlbumQualities(trackFiles, subject.Artist)
+                                                     .Any(f => _upgradableSpecification.CutoffNotMet(qualityProfile,
+                                                                                                     new List<QualityModel> { f.Quality },
+                                                                                                     f.CustomFormats,
+                                                                                                     subject.ParsedAlbumInfo.Quality));
 
                     if (!cutoffNotMet)
                     {

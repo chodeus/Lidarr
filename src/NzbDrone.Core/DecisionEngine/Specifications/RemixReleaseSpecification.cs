@@ -15,7 +15,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
     {
         private static readonly Regex WordRegex = new Regex(@"[\p{L}\p{N}]+", RegexOptions.Compiled);
         private static readonly Regex BracketRegex = new Regex(@"[(\[](?<inside>[^()\[\]]*)[)\]]", RegexOptions.Compiled);
-        private static readonly Regex RemixerSeparatorRegex = new Regex(@"[&_/,+]|\b(?:and|x|vs|feat|ft)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RemixerSeparatorRegex = new Regex(@"[&_/,+]|\b(?:and|x|vs|feat|featuring|ft|with)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex YearRegex = new Regex(@"^(?:19|20)\d{2}$", RegexOptions.Compiled);
 
         private static readonly HashSet<string> RemixWords = new HashSet<string>(StringComparer.Ordinal) { "remix", "remixes", "remixed", "rmx", "rework", "vip" };

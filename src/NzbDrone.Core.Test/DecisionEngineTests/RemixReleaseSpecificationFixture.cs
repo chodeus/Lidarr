@@ -157,6 +157,8 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
         [TestCase("(Eric Prydz Private Remix)")]
         [TestCase("(Remixes)")]
         [TestCase("(Remix Bundle)")]
+        [TestCase("(with Netsky Remix)")]
+        [TestCase("(featuring Netsky Remix)")]
         public void should_reject_a_remix_the_album_does_not_list(string qualifier)
         {
             var album = GivenAlbum("Satisfaction", new[]
@@ -181,6 +183,8 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
         [TestCase("Kids", "(Netsky 2019 Remix)", "Kids (Netsky remix)")]
         [TestCase("Kids", "(Netsky Edit)", "Kids (Netsky edit)")]
         [TestCase("Kids", "(Netsky 2 Mix)", "Kids (Netsky 2 mix)")]
+        [TestCase("Kids", "(with Netsky Remix)", "Kids (Netsky remix)")]
+        [TestCase("Kids", "(featuring Netsky Remix)", "Kids (Netsky remix)")]
         [TestCase("Higher Ground / If You Want Me to Stay", "(Remixes)", "Higher Ground (Ben’s mix)")]
         [TestCase("Flowers", "(Remixes)", "Flowers (Sunship edit)")]
         [TestCase("Titanium", "(Remixes)", "Titanium (Pirapus bootleg)")]

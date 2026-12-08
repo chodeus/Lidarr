@@ -203,10 +203,10 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist Name - Album Title (feat. Some Singer) (2015) FLAC", "Album Title", "(feat. Some Singer)")]
         [TestCase("The Weeknd - Out Of Time (Remix Bundle) (2022) [Remix] [FLAC 24bit Lossless / WEB]", "Out Of Time", "(Remix Bundle)")]
         [TestCase("David Guetta - When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix) FLAC  16bit 44.1kHz", "When We Were Young", "(The Logical Song)|(Steve Aoki & KAAZE Remix)")]
-        [TestCase("Taylor Swift - Red (Taylor’s Version): She Wrote A Song About Me Chapter (2022) [album] [Explicit] [FLAC 24bit 96kHz] [WEB]", "Red", "")]
-        [TestCase("Artist Name - Album Title (Taylor’s Version) (Deluxe): From The Vault Chapter (2022) [FLAC]", "Album Title", "")]
-        [TestCase("Artist.Name-Red.(Taylors.Version):.She.Wrote.A.Song.About.Me.Chapter.(2022).FLAC", "Red", "")]
-        [TestCase("Artist_Name-Red_(Taylors_Version)_:_Chapter_(2022)_FLAC", "Red", "")]
+        [TestCase("Taylor Swift - Red (Taylor’s Version): She Wrote A Song About Me Chapter (2022) [album] [Explicit] [FLAC 24bit 96kHz] [WEB]", "Red", "(Taylor’s Version)")]
+        [TestCase("Artist Name - Album Title (Taylor’s Version) (Deluxe): From The Vault Chapter (2022) [FLAC]", "Album Title", "(Taylor’s Version)|(Deluxe)")]
+        [TestCase("Artist.Name-Red.(Taylors.Version):.She.Wrote.A.Song.About.Me.Chapter.(2022).FLAC", "Red", "(Taylors Version)")]
+        [TestCase("Artist_Name-Red_(Taylors_Version)_:_Chapter_(2022)_FLAC", "Red", "(Taylors Version)")]
         [TestCase("Artist Name - Album Title (2001) [Album] [FLAC Lossless / WEB]", "Album Title", "")]
         [TestCase("Bad Movie Cast - Bad: The Soundtrack (2024) [FLAC (M4A) Lossless] [WEB]", "Bad: The Soundtrack", "")]
         [TestCase("Phil Collins - A Hot Night in Paris {Live; 2019 Remaster} (1999) [FLAC 24bit 96kHz] [WEB]", "A Hot Night in Paris {Live; 2019 Remaster", "")]
@@ -216,6 +216,15 @@ namespace NzbDrone.Core.Test.ParserTests
             var parseResult = Parser.Parser.ParseAlbumTitle(postTitle);
             parseResult.AlbumTitle.Should().Be(title);
             string.Join("|", parseResult.AlbumQualifiers).Should().Be(qualifiers);
+        }
+
+        [TestCase("Taylor Swift - Red (Taylor’s Version): She Wrote A Song About Me Chapter (2022) [album] [Explicit] [FLAC 24bit 96kHz] [WEB]", "Red")]
+        [TestCase("Artist Name - Album Title (Taylor’s Version) (Deluxe): From The Vault Chapter (2022) [FLAC]", "Album Title")]
+        [TestCase("Artist.Name-Red.(Taylors.Version):.She.Wrote.A.Song.About.Me.Chapter.(2022).FLAC", "Red")]
+        [TestCase("Artist_Name-Red_(Taylors_Version)_:_Chapter_(2022)_FLAC", "Red")]
+        public void should_look_up_a_title_that_goes_on_after_a_colon_without_its_qualifiers(string postTitle, string title)
+        {
+            Parser.Parser.ParseAlbumTitle(postTitle).AlbumTitles().Should().Equal(title);
         }
 
         [Test]

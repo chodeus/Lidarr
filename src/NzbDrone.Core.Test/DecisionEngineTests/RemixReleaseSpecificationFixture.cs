@@ -97,6 +97,17 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
             decision.Reason.Should().Be(accepted ? null : $"(Some Remixer Remix) isn't on {albumTitle}");
         }
 
+        [Test]
+        public void should_reject_a_remix_group_a_colon_follows()
+        {
+            var album = GivenAlbum("Album Title", new[] { "Album Title", "Album Title (radio edit)" });
+
+            var decision = Subject.IsSatisfiedBy(GivenParsedRelease("Artist Name - Album Title (Some Remixer Remix): Chapter (2024) [FLAC]", album), null);
+
+            decision.Accepted.Should().BeFalse();
+            decision.Reason.Should().Be("(Some Remixer Remix) isn't on Album Title");
+        }
+
         [TestCase("Artist Name - Album Title Remixes (2020) [FLAC]", "Album Title Remixes")]
         [TestCase("Artist_Name-Album_Title_Some_Remixer_Remix-WEB-2020-GRP", "Album Title Some Remixer Remix")]
         [TestCase("Artist Name - Album Title {Some Remixer remix} [FLAC 16bit] [WEB]", "Album Title {Some Remixer remix")]

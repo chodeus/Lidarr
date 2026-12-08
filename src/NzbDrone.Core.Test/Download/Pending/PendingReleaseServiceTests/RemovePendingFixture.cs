@@ -27,10 +27,6 @@ namespace NzbDrone.Core.Test.Download.Pending.PendingReleaseServiceTests
                                        .Build();
 
             Mocker.GetMock<IPendingReleaseRepository>()
-                 .Setup(s => s.AllByArtistId(It.IsAny<int>()))
-                 .Returns(_pending);
-
-            Mocker.GetMock<IPendingReleaseRepository>()
                   .Setup(s => s.All())
                   .Returns(_pending);
 
@@ -120,6 +116,25 @@ namespace NzbDrone.Core.Test.Download.Pending.PendingReleaseServiceTests
             Subject.RemovePendingQueueItems(queueId);
 
             AssertRemoved(removed);
+        }
+
+        [Test]
+        public void should_remove_the_target_when_a_later_mapping_would_move_it_to_another_album()
+        {
+            var remix = Builder<Album>.CreateNew().With(a => a.Id = _album.Id + 1).Build();
+
+            Mocker.GetMock<IParsingService>()
+                  .SetupSequence(s => s.GetAlbums(It.IsAny<ParsedAlbumInfo>(), It.IsAny<Artist>(), null))
+                  .Returns(new List<Album> { _album })
+                  .Returns(new List<Album> { remix });
+
+            AddPending(1, "Album 1", "(Some Remix)");
+
+            var queueId = HashConverter.GetHashInt31(string.Format("pending-{0}-album{1}", 1, _album.Id));
+
+            Subject.RemovePendingQueueItems(queueId);
+
+            AssertRemoved(1);
         }
 
         private void AssertRemoved(params int[] ids)

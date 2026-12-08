@@ -260,10 +260,11 @@ namespace NzbDrone.Core.Test.MusicTests
             Subject.IsReleasedInYear(album, year).Should().Be(expected);
         }
 
-        [TestCase(true, false, true)]
-        [TestCase(false, true, true)]
-        [TestCase(false, false, false)]
-        public void should_be_released_in_the_year_of_a_monitored_release_or_any_release_when_any_is_ok(bool monitored, bool anyReleaseOk, bool expected)
+        [TestCase(true, false, 2008, true)]
+        [TestCase(false, true, 2008, true)]
+        [TestCase(false, false, 2008, false)]
+        [TestCase(true, false, 2009, false)]
+        public void should_be_released_in_the_year_of_a_monitored_release_or_any_release_when_any_is_ok(bool monitored, bool anyReleaseOk, int year, bool expected)
         {
             var album = new Album
             {
@@ -276,7 +277,7 @@ namespace NzbDrone.Core.Test.MusicTests
                 })
             };
 
-            Subject.IsReleasedInYear(album, 2008).Should().Be(expected);
+            Subject.IsReleasedInYear(album, year).Should().Be(expected);
         }
 
         [Test]

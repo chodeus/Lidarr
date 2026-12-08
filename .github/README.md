@@ -8,4 +8,4 @@ Building blocks for mapping a release to the artist's same-title album from its 
 - `IAlbumService.GetAlbumsByTitle` lists the artist's albums whose title or clean title matches, as the repository already does for `FindByTitle`.
 - The Single, EP and Album ranks move from `AlbumTypeSpecification` into `AlbumTypeRank`, which gives a type's rank and the steps between two types. The specification uses it and accepts and rejects the same releases as before.
 
-Tests: the year check on an album's date and on its monitored and other releases. The existing release type tests cover the ranks.
+Tests: the year check on an album's date and on its monitored and other releases, with a stored album's releases read from the database. The existing release type tests cover the ranks.

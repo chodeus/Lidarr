@@ -152,6 +152,9 @@
   - A release's year no longer maps it to another album of the artist whose title only loosely resembles it, over the album with the exact title or over no match at all. A release whose title is close to none of the artist's albums now maps to none of them.
 - **Torrent search grabbing a single for an album** — branch [`fix/release-type-mismatch`](https://github.com/chodeus/Lidarr/tree/fix/release-type-mismatch), not submitted
   - A torrent whose title gives its release type after the year, `(2001) [Single]` as Redacted does, is rejected when the type is Single and the album is an Album, or the reverse. When an artist has a single and an album with the same title and year, a search maps the release to the one whose type it gives.
+- **Remix releases grabbed for the original** — branch [`fix/remix-release-check`](https://github.com/chodeus/Lidarr/tree/fix/remix-release-check), not submitted
+  - A release whose title carries a parenthesised qualifier, such as "Satisfaction (Netsky Remix)", maps to the artist's album with that full title when there is one, and to the plain title only when there isn't. Removing a pending item no longer removes a same-title release mapped to another album.
+  - A remix release, named in round or square brackets, is refused when the album it maps to doesn't list the remix: no album, release or track title, on any of the album's releases, names the remixer. "(Extended Mix)", "(DJ Mix)", "(Bootleg)" and a credit such as "(with Little Mix)" are not remixes, and a remix word outside brackets needs some remix on the album.
 
 ## How the build works
 

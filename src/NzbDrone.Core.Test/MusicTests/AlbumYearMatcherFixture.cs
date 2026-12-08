@@ -257,7 +257,7 @@ namespace NzbDrone.Core.Test.MusicTests
         {
             var album = new Album { Title = "Test", ReleaseDate = new DateTime(2024, 3, 22) };
 
-            Subject.IsReleasedInYear(album, year).Should().Be(expected);
+            AlbumYearMatcher.IsReleasedInYear(album, year).Should().Be(expected);
         }
 
         [TestCase(true, false, 2008, true)]
@@ -277,7 +277,7 @@ namespace NzbDrone.Core.Test.MusicTests
                 })
             };
 
-            Subject.IsReleasedInYear(album, year).Should().Be(expected);
+            AlbumYearMatcher.IsReleasedInYear(album, year).Should().Be(expected);
         }
 
         [Test]

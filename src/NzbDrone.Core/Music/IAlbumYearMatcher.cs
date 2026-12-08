@@ -48,7 +48,6 @@ namespace NzbDrone.Core.Music
     {
         AlbumYearMatchResult Match(DateTime? albumReleaseDate, int? parsedYear);
         AlbumYearMatchResult Match(Album album, int? parsedYear);
-        bool IsReleasedInYear(Album album, int year);
         double CalculateYearScore(DateTime? albumReleaseDate, int? expectedYear);
     }
 }

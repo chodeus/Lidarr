@@ -95,7 +95,7 @@ namespace NzbDrone.Core.Music
         }
 
         // Reads a stored album's releases from the database when they aren't loaded yet
-        public bool IsReleasedInYear(Album album, int year)
+        public static bool IsReleasedInYear(Album album, int year)
         {
             if (album.ReleaseDate?.Year == year)
             {

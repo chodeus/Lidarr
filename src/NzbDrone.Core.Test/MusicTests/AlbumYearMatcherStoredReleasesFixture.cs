@@ -8,7 +8,7 @@ using NzbDrone.Core.Test.Framework;
 namespace NzbDrone.Core.Test.MusicTests
 {
     [TestFixture]
-    public class AlbumYearMatcherStoredReleasesFixture : DbTest<AlbumYearMatcher, Album>
+    public class AlbumYearMatcherStoredReleasesFixture : DbTest<AlbumRepository, Album>
     {
         [Test]
         public void should_read_the_releases_of_a_stored_album()
@@ -28,9 +28,7 @@ namespace NzbDrone.Core.Test.MusicTests
                 .With(r => r.Monitored = true)
                 .Build());
 
-            var stored = Mocker.Resolve<AlbumRepository>().Get(album.Id);
-
-            Subject.IsReleasedInYear(stored, 2008).Should().BeTrue();
+            AlbumYearMatcher.IsReleasedInYear(Subject.Get(album.Id), 2008).Should().BeTrue();
         }
     }
 }

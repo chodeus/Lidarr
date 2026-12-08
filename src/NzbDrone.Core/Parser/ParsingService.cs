@@ -187,15 +187,15 @@ namespace NzbDrone.Core.Parser
         {
             var year = parsedAlbumInfo.ReleaseYear;
 
-            if (!year.HasValue || _yearMatcher.IsReleasedInYear(album, year.Value))
+            if (!year.HasValue || AlbumYearMatcher.IsReleasedInYear(album, year.Value))
             {
                 return album;
             }
 
             var releaseType = parsedAlbumInfo.AlbumType;
 
-            var other = _albumService.GetAlbumsByTitle(album.ArtistMetadataId, album.Title)
-                .Where(a => _yearMatcher.IsReleasedInYear(a, year.Value) && MayMove(releaseType, album, a))
+            var other = GetAlbumsWithTitleOf(album)
+                .Where(a => AlbumYearMatcher.IsReleasedInYear(a, year.Value) && MayMove(releaseType, album, a))
                 .OrderBy(a => AlbumTypeRank.Distance(releaseType, a.AlbumType) ?? int.MaxValue)
                 .ThenBy(a => a.Id)
                 .FirstOrDefault();
@@ -208,6 +208,15 @@ namespace NzbDrone.Core.Parser
             _logger.Debug("Release year {0} matches '{1}' ({2}), not '{3}' ({4})", year, other.Title, other.Id, album.Title, album.Id);
 
             return other;
+        }
+
+        // Mirrors AlbumRepository.GetAlbumsByTitle, which IAlbumService doesn't expose
+        private IEnumerable<Album> GetAlbumsWithTitleOf(Album album)
+        {
+            var cleanTitle = album.Title.CleanArtistName();
+
+            return _albumService.GetAlbumsByArtistMetadataId(album.ArtistMetadataId)
+                .Where(a => a.Title == album.Title || (cleanTitle.IsNotNullOrWhiteSpace() && a.CleanTitle == cleanTitle));
         }
 
         // A type in the title moves the release only to an album whose type is as close to it; another type counts as furthest

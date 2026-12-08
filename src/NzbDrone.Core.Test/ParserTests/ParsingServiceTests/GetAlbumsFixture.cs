@@ -44,7 +44,7 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
         private void GivenSameTitleAlbums(Album album, params Album[] others)
         {
             Mocker.GetMock<IAlbumService>()
-                .Setup(s => s.GetAlbumsByTitle(album.ArtistMetadataId, album.Title))
+                .Setup(s => s.GetAlbumsByArtistMetadataId(album.ArtistMetadataId))
                 .Returns(others.Prepend(album).ToList());
         }
 
@@ -99,6 +99,19 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
             result.Should().ContainSingle().Which.Should().BeSameAs(searched);
         }
 
+        [TestCase("÷", true)]
+        [TestCase("+", false)]
+        public void should_compare_exact_titles_when_the_title_cleans_to_nothing(string otherTitle, bool moves)
+        {
+            var searched = GivenAlbum(1, "÷", "Album", 2025);
+            var other = GivenAlbum(2, otherTitle, "Album", 2024);
+            GivenSameTitleAlbums(searched, other);
+
+            var parsed = new ParsedAlbumInfo { AlbumTitle = "÷", ReleaseYear = 2024, ReleaseDate = "2024", AlbumType = "Album" };
+
+            Subject.GetAlbums(parsed, _artist, GivenSearchFor(searched)).Should().ContainSingle().Which.Should().BeSameAs(moves ? other : searched);
+        }
+
         [Test]
         public void should_keep_the_searched_album_when_no_same_title_album_came_out_in_the_release_year()
         {
@@ -119,7 +132,7 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
             var result = Subject.GetAlbums(Parser.Parser.ParseAlbumTitle("Artist Name - Song Title (2024) [Single] [FLAC Lossless / WEB]"), _artist, GivenSearchFor(searched));
 
             result.Should().ContainSingle().Which.Should().BeSameAs(searched);
-            Mocker.GetMock<IAlbumService>().Verify(s => s.GetAlbumsByTitle(It.IsAny<int>(), It.IsAny<string>()), Times.Never());
+            Mocker.GetMock<IAlbumService>().Verify(s => s.GetAlbumsByArtistMetadataId(It.IsAny<int>()), Times.Never());
         }
 
         [Test]
@@ -153,7 +166,7 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
             var result = Subject.GetAlbums(new ParsedAlbumInfo { AlbumTitle = "Song Title" }, _artist, GivenSearchFor(searched));
 
             result.Should().ContainSingle().Which.Should().BeSameAs(searched);
-            Mocker.GetMock<IAlbumService>().Verify(s => s.GetAlbumsByTitle(It.IsAny<int>(), It.IsAny<string>()), Times.Never());
+            Mocker.GetMock<IAlbumService>().Verify(s => s.GetAlbumsByArtistMetadataId(It.IsAny<int>()), Times.Never());
         }
 
         [Test]
@@ -262,7 +275,7 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
             };
 
             Mocker.GetMock<IAlbumService>()
-                .Setup(s => s.GetAlbumsByTitle(1, "Song Title"))
+                .Setup(s => s.GetAlbumsByArtistMetadataId(1))
                 .Returns(albums);
 
             var result = Subject.GetAlbums(Parser.Parser.ParseAlbumTitle("Artist Name - Song Title (2001) [Album] [FLAC Lossless / CD]"), artist, criteria);
@@ -323,7 +336,7 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
                 .Returns(album);
 
             Mocker.GetMock<IAlbumService>()
-                .Setup(s => s.GetAlbumsByTitle(album.ArtistMetadataId, "TestAlbum"))
+                .Setup(s => s.GetAlbumsByArtistMetadataId(album.ArtistMetadataId))
                 .Returns(new List<Album> { album });
 
             var result = Subject.GetAlbums(parsed, artist, null);

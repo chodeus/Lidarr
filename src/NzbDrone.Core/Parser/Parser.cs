@@ -797,7 +797,10 @@ namespace NzbDrone.Core.Parser
 
             var qualifiers = AlbumQualifierRegex.Match(simpleTitle, album.Index + album.Length);
 
-            return qualifiers.Groups["qualifier"].Captures.Select(c => c.Value.Replace('.', ' ').Replace('_', ' ')).ToList();
+            // Only a qualifier with no spaces spells them "." or "_"; "(A _ B Remixes)" keeps the "_" between names
+            return qualifiers.Groups["qualifier"].Captures
+                .Select(c => c.Value.Any(char.IsWhiteSpace) ? c.Value : c.Value.Replace('.', ' ').Replace('_', ' '))
+                .ToList();
         }
 
         private static string ParseAlbumType(string releaseTitle)

@@ -153,6 +153,7 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
         [TestCase("(Netsky Mix)")]
         [TestCase("(Netsky Edit)")]
         [TestCase("(Netsky Dub)")]
+        [TestCase("(Netsky 2 Mix)")]
         [TestCase("(Eric Prydz Private Remix)")]
         [TestCase("(Remixes)")]
         [TestCase("(Remix Bundle)")]
@@ -179,6 +180,7 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
         [TestCase("Kids", "(12\" Remix)", "Kids (MSTRKRFT remix)")]
         [TestCase("Kids", "(Netsky 2019 Remix)", "Kids (Netsky remix)")]
         [TestCase("Kids", "(Netsky Edit)", "Kids (Netsky edit)")]
+        [TestCase("Kids", "(Netsky 2 Mix)", "Kids (Netsky 2 mix)")]
         [TestCase("Higher Ground / If You Want Me to Stay", "(Remixes)", "Higher Ground (Ben’s mix)")]
         [TestCase("Flowers", "(Remixes)", "Flowers (Sunship edit)")]
         [TestCase("Titanium", "(Remixes)", "Titanium (Pirapus bootleg)")]
@@ -256,6 +258,7 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
         [TestCase("(Bootleg)")]
         [TestCase("(Radio Edit)")]
         [TestCase("(DJ Mix)")]
+        [TestCase("(2019 Mix)")]
         [TestCase("(Deluxe Edition)")]
         [TestCase(null)]
         public void should_accept_a_qualifier_that_is_not_a_remix(string qualifier)

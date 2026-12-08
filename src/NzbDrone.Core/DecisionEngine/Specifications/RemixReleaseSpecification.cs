@@ -103,9 +103,22 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             return Words(title).Any(RemixWords.Contains) || BracketRegex.Matches(title).Any(bracket => AfterName(Words(bracket.Groups["inside"].Value).ToList(), MixWords.Contains));
         }
 
+        // A number right after a name stays part of it
         private static bool AfterName(List<string> words, Func<string, bool> tag)
         {
-            return words.Zip(words.Skip(1)).Any(pair => IsNameWord(pair.First) && tag(pair.Second));
+            var named = false;
+
+            foreach (var word in words)
+            {
+                if (named && tag(word))
+                {
+                    return true;
+                }
+
+                named = IsNameWord(word) || (named && word.All(char.IsDigit));
+            }
+
+            return false;
         }
 
         private static bool IsNameWord(string word)

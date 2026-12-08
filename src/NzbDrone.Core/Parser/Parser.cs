@@ -221,8 +221,8 @@ namespace NzbDrone.Core.Parser
 
         private static readonly Regex RequestInfoRegex = new Regex(@"\[.+?\]", RegexOptions.Compiled);
 
-        // Parenthesised groups with a letter right after the album; none when a ":" follows them, as the title goes on
-        private static readonly Regex AlbumQualifierRegex = new Regex(@"\G(?>(?:[\s._]*(?<qualifier>\([^()\[\]]*\p{L}[^()\[\]]*\)))+)(?![\s._]*:)", RegexOptions.Compiled);
+        // Parenthesised groups with a letter after the album, past the punctuation it can end on; none when a ":" follows them
+        private static readonly Regex AlbumQualifierRegex = new Regex(@"\G(?>(?:[\s._!?'’…]*(?<qualifier>\([^()\[\]]*\p{L}[^()\[\]]*\)))+)(?![\s._]*:)", RegexOptions.Compiled);
 
         // RedactedParser.GetTitle puts a known release type right after the year
         private static readonly Regex ReleaseTypeRegex = new Regex(@"\(\d{4}\)\s*\[(?<type>[^\[\]]+)\]", RegexOptions.Compiled);

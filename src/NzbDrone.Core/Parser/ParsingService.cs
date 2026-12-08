@@ -119,7 +119,6 @@ namespace NzbDrone.Core.Parser
 
         public List<Album> GetAlbums(ParsedAlbumInfo parsedAlbumInfo, Artist artist, SearchCriteriaBase searchCriteria = null)
         {
-            var albumTitle = parsedAlbumInfo.AlbumTitle;
             var result = new List<Album>();
 
             if (parsedAlbumInfo.AlbumTitle == null)
@@ -153,7 +152,7 @@ namespace NzbDrone.Core.Parser
             var releaseYear = parsedAlbumInfo.ReleaseYear;
 
             // Longest title first, so a remix single wins over its original
-            albumInfo = parsedAlbumInfo.AlbumTitlesWithQualifiers().Append(albumTitle)
+            albumInfo = parsedAlbumInfo.AlbumTitles()
                 .Select(title => FindAlbumByTitle(title, parsedAlbumInfo, artist, searchCriteria))
                 .FirstOrDefault(album => album != null);
 

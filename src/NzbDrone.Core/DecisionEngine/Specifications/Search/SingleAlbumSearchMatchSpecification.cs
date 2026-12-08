@@ -31,7 +31,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications.Search
             }
 
             var searchedTitle = Parser.Parser.CleanArtistName(singleAlbumSpec.AlbumTitle);
-            var parsedTitles = remoteAlbum.ParsedAlbumInfo.AlbumTitlesWithQualifiers().Append(remoteAlbum.ParsedAlbumInfo.AlbumTitle);
+            var parsedTitles = remoteAlbum.ParsedAlbumInfo.AlbumTitles();
 
             if (!parsedTitles.Any(t => Parser.Parser.CleanArtistName(t) == searchedTitle))
             {

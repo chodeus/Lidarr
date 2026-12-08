@@ -32,15 +32,16 @@ namespace NzbDrone.Core.Parser.Model
         [JsonIgnore]
         public Dictionary<string, object> ExtraInfo { get; set; } = new Dictionary<string, object>();
 
-        // Longest first, then the later brackets first, as a remix tag usually comes last
-        public IEnumerable<string> AlbumTitlesWithQualifiers()
+        // Longest first, then the later brackets first, as a remix tag usually comes last; the plain title last
+        public IEnumerable<string> AlbumTitles()
         {
             var qualifiers = AlbumQualifiers.Take(MaxQualifiers).ToList();
 
             return Enumerable.Range(1, (1 << qualifiers.Count) - 1)
                 .OrderByDescending(mask => BitOperations.PopCount((uint)mask))
                 .ThenByDescending(mask => mask)
-                .Select(mask => $"{AlbumTitle} {string.Join(" ", qualifiers.Where((_, i) => (mask & (1 << i)) != 0))}");
+                .Select(mask => $"{AlbumTitle} {string.Join(" ", qualifiers.Where((_, i) => (mask & (1 << i)) != 0))}")
+                .Append(AlbumTitle);
         }
 
         public override string ToString()

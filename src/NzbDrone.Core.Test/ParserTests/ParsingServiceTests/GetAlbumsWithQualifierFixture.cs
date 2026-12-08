@@ -121,6 +121,15 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
             Subject.GetAlbums(GivenParsed("Leave a Trace", "(Goldroom Remix)"), _artist, criteria).Should().ContainSingle().Which.Id.Should().Be(_remix.Id);
         }
 
+        [TestCase("(Goldroom remix)", "Leave a Trace (Goldroom remix)")]
+        [TestCase("(Goldroom Remix)", "Leave a Trace (Goldroom Remix)")]
+        public void should_take_the_album_with_the_exact_title_over_one_that_cleans_alike(string qualifier, string expected)
+        {
+            GivenAlbum("Leave a Trace (Goldroom Remix)", new DateTime(2015, 12, 18));
+
+            Subject.GetAlbums(GivenParsed("Leave a Trace", qualifier), _artist).Should().ContainSingle().Which.Title.Should().Be(expected);
+        }
+
         [Test]
         public void should_take_the_searched_album_with_the_exact_title_over_one_that_cleans_alike()
         {

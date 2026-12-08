@@ -221,7 +221,7 @@ namespace NzbDrone.Core.Parser
 
         private static readonly Regex RequestInfoRegex = new Regex(@"\[.+?\]", RegexOptions.Compiled);
 
-        // Parenthesised groups right after the album, such as "(Netsky Remix)"; none when a ":" follows them, as the title goes on
+        // Bracket groups right after the album; none when a ":" follows them, as the title goes on
         private static readonly Regex AlbumQualifierRegex = new Regex(@"\G(?>(?:\s*(?<qualifier>\([^()\[\]]*\p{L}[^()\[\]]*\)))+)(?!\s*:)", RegexOptions.Compiled);
 
         // RedactedParser.GetTitle puts a known release type right after the year

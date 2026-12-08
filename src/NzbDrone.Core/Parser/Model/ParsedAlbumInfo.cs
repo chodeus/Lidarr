@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Text.Json.Serialization;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Qualities;
@@ -8,6 +9,9 @@ namespace NzbDrone.Core.Parser.Model
 {
     public class ParsedAlbumInfo
     {
+        // Caps the library lookups per release
+        private const int MaxQualifiers = 3;
+
         public string ReleaseTitle { get; set; }
         public string AlbumTitle { get; set; }
         public List<string> AlbumQualifiers { get; set; } = new List<string>();
@@ -28,13 +32,15 @@ namespace NzbDrone.Core.Parser.Model
         [JsonIgnore]
         public Dictionary<string, object> ExtraInfo { get; set; } = new Dictionary<string, object>();
 
-        // Longest first: "Title (A) (B)", then "Title (A)"
+        // Longest first, then the later brackets first, as a remix tag usually comes last
         public IEnumerable<string> AlbumTitlesWithQualifiers()
         {
-            for (var count = AlbumQualifiers.Count; count > 0; count--)
-            {
-                yield return $"{AlbumTitle} {string.Join(" ", AlbumQualifiers.Take(count))}";
-            }
+            var qualifiers = AlbumQualifiers.Take(MaxQualifiers).ToList();
+
+            return Enumerable.Range(1, (1 << qualifiers.Count) - 1)
+                .OrderByDescending(mask => BitOperations.PopCount((uint)mask))
+                .ThenByDescending(mask => mask)
+                .Select(mask => $"{AlbumTitle} {string.Join(" ", qualifiers.Where((_, i) => (mask & (1 << i)) != 0))}");
         }
 
         public override string ToString()

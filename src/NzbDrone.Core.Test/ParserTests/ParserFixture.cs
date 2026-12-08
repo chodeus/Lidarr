@@ -207,11 +207,30 @@ namespace NzbDrone.Core.Test.ParserTests
         }
 
         [Test]
-        public void should_list_the_titles_with_qualifiers_longest_first()
+        public void should_list_the_titles_with_qualifiers_longest_first_then_by_the_later_bracket()
         {
             var parseResult = Parser.Parser.ParseAlbumTitle("David Guetta - When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix) FLAC  16bit 44.1kHz");
 
-            parseResult.AlbumTitlesWithQualifiers().Should().Equal("When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix)", "When We Were Young (The Logical Song)");
+            parseResult.AlbumTitlesWithQualifiers().Should().Equal(
+                "When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix)",
+                "When We Were Young (Steve Aoki & KAAZE Remix)",
+                "When We Were Young (The Logical Song)");
+        }
+
+        [Test]
+        public void should_list_the_titles_with_the_first_three_qualifiers_only()
+        {
+            var parseResult = Parser.Parser.ParseAlbumTitle("Artist Name - Song Title (A) (B) (C) (D) FLAC");
+
+            parseResult.AlbumQualifiers.Should().Equal("(A)", "(B)", "(C)", "(D)");
+            parseResult.AlbumTitlesWithQualifiers().Should().Equal(
+                "Song Title (A) (B) (C)",
+                "Song Title (B) (C)",
+                "Song Title (A) (C)",
+                "Song Title (A) (B)",
+                "Song Title (C)",
+                "Song Title (B)",
+                "Song Title (A)");
         }
 
         [TestCase("Black Sabbath - Black Sabbath FLAC")]

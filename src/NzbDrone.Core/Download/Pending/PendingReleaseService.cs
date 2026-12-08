@@ -225,7 +225,8 @@ namespace NzbDrone.Core.Download.Pending
             var artistReleases = _repository.AllByArtistId(targetItem.ArtistId);
 
             var releasesToRemove = artistReleases.Where(
-                c => c.ParsedAlbumInfo.AlbumTitle == targetItem.ParsedAlbumInfo.AlbumTitle);
+                c => c.ParsedAlbumInfo.AlbumTitle == targetItem.ParsedAlbumInfo.AlbumTitle &&
+                     c.ParsedAlbumInfo.AlbumQualifiers.SequenceEqual(targetItem.ParsedAlbumInfo.AlbumQualifiers));
 
             _repository.DeleteMany(releasesToRemove.Select(c => c.Id));
         }

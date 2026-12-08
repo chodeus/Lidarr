@@ -152,7 +152,7 @@ namespace NzbDrone.Core.Parser
 
             var releaseYear = parsedAlbumInfo.ReleaseYear;
 
-            // Longest title first, so a remix single named "Title (X Remix)" wins over the original "Title"
+            // Longest title first, so a remix single wins over its original
             albumInfo = parsedAlbumInfo.AlbumTitlesWithQualifiers().Append(albumTitle)
                 .Select(title => FindAlbumByTitle(title, parsedAlbumInfo, artist, searchCriteria))
                 .FirstOrDefault(album => album != null);
@@ -185,7 +185,9 @@ namespace NzbDrone.Core.Parser
 
         private Album FindAlbumInSearchCriteria(List<Album> albums, string albumTitle, int? releaseYear, string albumType)
         {
-            var matchingAlbums = albums.Where(e => e.Title == albumTitle).ToList();
+            // Matches as AlbumRepository.FindByTitle does, as a release rarely spells a qualifier in the album's case
+            var cleanTitle = albumTitle.CleanArtistName();
+            var matchingAlbums = albums.Where(e => e.Title == albumTitle || (cleanTitle.IsNotNullOrWhiteSpace() && e.CleanTitle == cleanTitle)).ToList();
 
             if (!matchingAlbums.Any())
             {

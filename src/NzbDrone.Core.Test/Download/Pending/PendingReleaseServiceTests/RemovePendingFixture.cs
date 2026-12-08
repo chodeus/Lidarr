@@ -47,13 +47,13 @@ namespace NzbDrone.Core.Test.Download.Pending.PendingReleaseServiceTests
                   .Returns(new List<Album> { _album });
         }
 
-        private void AddPending(int id, string album)
+        private void AddPending(int id, string album, params string[] qualifiers)
         {
             _pending.Add(new PendingRelease
             {
                 Id = id,
                 Title = "Artist.Title-Album.Title.abc-Lidarr",
-                ParsedAlbumInfo = new ParsedAlbumInfo { AlbumTitle = album },
+                ParsedAlbumInfo = new ParsedAlbumInfo { AlbumTitle = album, AlbumQualifiers = qualifiers.ToList() },
                 Release = Builder<ReleaseInfo>.CreateNew().Build()
             });
         }
@@ -98,6 +98,21 @@ namespace NzbDrone.Core.Test.Download.Pending.PendingReleaseServiceTests
             Subject.RemovePendingQueueItems(queueId);
 
             AssertRemoved(1, 2);
+        }
+
+        [Test]
+        public void should_not_remove_the_same_title_with_other_qualifiers()
+        {
+            AddPending(1, "Album 1");
+            AddPending(2, "Album 1", "(Some Remix)");
+            AddPending(3, "Album 1", "(Some Remix)");
+            AddPending(4, "Album 1", "(Other Remix)");
+
+            var queueId = HashConverter.GetHashInt31(string.Format("pending-{0}-album{1}", 2, _album.Id));
+
+            Subject.RemovePendingQueueItems(queueId);
+
+            AssertRemoved(2, 3);
         }
 
         private void AssertRemoved(params int[] ids)

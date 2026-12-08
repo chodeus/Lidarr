@@ -12,7 +12,7 @@ using NzbDrone.Core.Test.Framework;
 
 namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
 {
-    // The real album lookup, so a qualifier spelled in another case still finds its album by clean title
+    // Real repository, so qualifiers match albums by clean title
     [TestFixture]
     public class GetAlbumsWithQualifierFixture : DbTest<ParsingService, Album>
     {
@@ -94,6 +94,41 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
 
             Subject.GetAlbums(GivenParsed("When We Were Young", "(The Logical Song)", "(Seth Hills Remix)"), _artist)
                 .Should().ContainSingle().Which.Id.Should().Be(single.Id);
+        }
+
+        [Test]
+        public void should_skip_an_earlier_qualifier_no_album_carries()
+        {
+            Subject.GetAlbums(GivenParsed("Leave a Trace", "(feat. Someone)", "(Goldroom Remix)"), _artist).Should().ContainSingle().Which.Id.Should().Be(_remix.Id);
+        }
+
+        [Test]
+        public void should_take_the_later_qualifier_when_an_album_carries_each()
+        {
+            GivenAlbum("When We Were Young (The Logical Song)", new DateTime(2015, 3, 1));
+            var remix = GivenAlbum("When We Were Young (Seth Hills remix)", new DateTime(2015, 5, 1));
+
+            Subject.GetAlbums(GivenParsed("When We Were Young", "(The Logical Song)", "(Seth Hills Remix)"), _artist)
+                .Should().ContainSingle().Which.Id.Should().Be(remix.Id);
+        }
+
+        [Test]
+        public void should_find_the_searched_album_by_clean_title()
+        {
+            GivenAlbum("Leave a Trace (Goldroom Remix)", new DateTime(2016, 3, 4));
+            var criteria = new AlbumSearchCriteria { Artist = _artist, Albums = new List<Album> { _remix } };
+
+            Subject.GetAlbums(GivenParsed("Leave a Trace", "(Goldroom Remix)"), _artist, criteria).Should().ContainSingle().Which.Id.Should().Be(_remix.Id);
+        }
+
+        [Test]
+        public void should_not_match_a_searched_album_by_an_empty_clean_title()
+        {
+            var searched = GivenAlbum("÷", new DateTime(2017, 3, 3));
+            var other = GivenAlbum("=", new DateTime(2021, 10, 29));
+            var criteria = new AlbumSearchCriteria { Artist = _artist, Albums = new List<Album> { searched } };
+
+            Subject.GetAlbums(new ParsedAlbumInfo { AlbumTitle = "=" }, _artist, criteria).Should().ContainSingle().Which.Id.Should().Be(other.Id);
         }
     }
 }

@@ -19,6 +19,7 @@ namespace NzbDrone.Core.Music
         List<Album> GetNextAlbumsByArtistMetadataId(IEnumerable<int> artistMetadataIds);
         List<Album> GetLastAlbumsByArtistMetadataId(IEnumerable<int> artistMetadataIds);
         List<Album> GetAlbumsByArtistMetadataId(int artistMetadataId);
+        List<Album> GetAlbumsByTitle(int artistMetadataId, string title);
         List<Album> GetAlbumsForRefresh(int artistMetadataId, List<string> foreignIds);
         Album AddAlbum(Album newAlbum, bool doRefresh);
         Album FindById(string foreignId);
@@ -305,6 +306,11 @@ namespace NzbDrone.Core.Music
         public List<Album> GetAlbumsByArtistMetadataId(int artistMetadataId)
         {
             return _albumRepository.GetAlbumsByArtistMetadataId(artistMetadataId).ToList();
+        }
+
+        public List<Album> GetAlbumsByTitle(int artistMetadataId, string title)
+        {
+            return _albumRepository.GetAlbumsByTitle(artistMetadataId, title);
         }
 
         public List<Album> GetAlbumsForRefresh(int artistMetadataId, List<string> foreignIds)

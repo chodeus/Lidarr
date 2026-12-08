@@ -15,6 +15,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
         private static readonly Regex WordRegex = new Regex(@"[\p{L}\p{N}]+", RegexOptions.Compiled);
         private static readonly Regex BracketRegex = new Regex(@"[(\[](?<inside>[^()\[\]]*)[)\]]", RegexOptions.Compiled);
         private static readonly Regex RemixerSeparatorRegex = new Regex(@"[&_/,+]|\b(?:and|x|vs|feat|ft)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex YearRegex = new Regex(@"^(?:19|20)\d{2}$", RegexOptions.Compiled);
 
         private static readonly HashSet<string> RemixWords = new HashSet<string>(StringComparer.Ordinal) { "remix", "remixes", "remixed", "rmx", "rework", "vip" };
         private static readonly HashSet<string> MixWords = new HashSet<string>(StringComparer.Ordinal) { "mix", "mixes", "edit", "dub", "bootleg" };
@@ -56,9 +57,12 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             }
 
             var remix = string.Join(" ", remixes);
+
+            // A number belongs to the name around it; a year or a number alone names nobody
             var remixers = remixes.SelectMany(r => RemixerSeparatorRegex.Split(r))
-                .Select(name => Words(name).Where(IsNameWord).ToList())
-                .Where(name => name.Any())
+                .Select(name => Words(name).ToList())
+                .Where(words => words.Any(IsNameWord))
+                .Select(words => words.Where(word => IsNameWord(word) || IsNameNumber(word)).ToList())
                 .ToList();
 
             foreach (var album in subject.Albums)
@@ -102,6 +106,11 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
         private static bool IsNameWord(string word)
         {
             return !RemixWords.Contains(word) && !MixWords.Contains(word) && !VersionWords.Contains(word) && !word.All(char.IsDigit);
+        }
+
+        private static bool IsNameNumber(string word)
+        {
+            return word.All(char.IsDigit) && !YearRegex.IsMatch(word);
         }
 
         // Every release, not only the monitored one: an import can switch to the release that holds the remix

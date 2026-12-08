@@ -153,6 +153,8 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
         [TestCase("Tether", "(Eric Prydz Private Remix)", "Tether (Eric Prydz remix)")]
         [TestCase("Out of Time", "(Remix Bundle)", "Out of Time (Kaytranada remix)")]
         [TestCase("Kids", "(2019 Remix)", "Kids (MSTRKRFT remix)")]
+        [TestCase("Kids", "(12\" Remix)", "Kids (MSTRKRFT remix)")]
+        [TestCase("Kids", "(Netsky 2019 Remix)", "Kids (Netsky remix)")]
         [TestCase("Kids", "(Netsky Edit)", "Kids (Netsky edit)")]
         [TestCase("Higher Ground / If You Want Me to Stay", "(Remixes)", "Higher Ground (Ben’s mix)")]
         [TestCase("Flowers", "(Remixes)", "Flowers (Sunship edit)")]
@@ -182,6 +184,18 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
 
             decision.Accepted.Should().Be(accepted);
             decision.Reason.Should().Be(accepted ? null : "(Seth Hills Remix) isn't on When We Were Young (The Logical Song)");
+        }
+
+        [TestCase("Satisfaction (808 State remix)", true)]
+        [TestCase("Satisfaction (Maribou State remix)", false)]
+        public void should_keep_the_number_in_a_remixer_name(string track, bool accepted)
+        {
+            var album = GivenAlbum("Satisfaction", new[] { "Satisfaction", track });
+
+            var decision = Subject.IsSatisfiedBy(GivenRelease("(808 State Remix)", album), null);
+
+            decision.Accepted.Should().Be(accepted);
+            decision.Reason.Should().Be(accepted ? null : "(808 State Remix) isn't on Satisfaction");
         }
 
         [TestCase(true, "A Track Called Jack (Low Steppa Deep Vibe)", "I Want Your Soul (Enrico Sangiuliano remix)")]

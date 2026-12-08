@@ -15,11 +15,12 @@ Mapping ([#124](https://github.com/chodeus/Lidarr/pull/124)):
 
 Remix check ([#125](https://github.com/chodeus/Lidarr/pull/125)):
 
-- A release whose title names a remix is refused when the album it maps to doesn't list that remix: neither the album title nor any track title, on any of the album's releases, names the remixer.
+- A release whose title names a remix is refused when the album it maps to doesn't list that remix: no album, release or track title, on any of the album's releases, names the remixer.
 - Remix words are remix, remixes, remixed, rmx, rework and VIP. "Mix", "edit", "dub" and "bootleg" count only right after a name, as in "(Netsky Mix)", so "(Extended Mix)", "(DJ Mix)" and "(Bootleg)" are not remixes.
-- Each named remixer has to appear somewhere on the album, in its title or on a track, because an EP spreads its remixes over its tracks. A number stays part of a name, as in "(808 State Remix)"; a year doesn't. "(Remixes)" names nobody, so any remix track is enough.
+- Each named remixer has to appear somewhere on the album, in a title or on a track, because an EP spreads its remixes over its tracks. A number stays part of a name, as in "(808 State Remix)"; a year doesn't. "(Remixes)" names nobody, so any remix track is enough.
 - Scene titles that keep the bracket in the album title, such as "Trials.(Jon.Casey.Remix)", are read the same way.
 - A remix word outside any bracket, as in "Album_Title_Some_Remixer_Remix", can't be told apart from the title's own words, so there any remix on the album is enough.
+- A credit such as "(with David Guetta & Little Mix)" is not a remix: in a bracket that opens with feat, ft, featuring or with, only a remix word counts.
 
 Summary by CodeRabbit:
 
@@ -28,4 +29,4 @@ Summary by CodeRabbit:
 - Removing a queued release now preserves same-title releases that are mapped to a different album.
 - Release matching now checks remix labels against album titles and track information. Releases with a named remixer or remix qualifier are filtered out when the matching album or a track does not reflect the remix. Non-remix qualifiers and releases whose album title identifies the remix continue to be accepted.
 
-Tests: the groups the parser keeps and the ones it doesn't, mapping through the real album lookup, the search check, pending removal against stored rows, and the remix check through the real release and track lookups, with the real parser for scene, underscored and bare titles.
+Tests: the groups the parser keeps and the ones it doesn't, mapping through the real album lookup, the search check, pending removal against stored rows, and the remix check through the real release and track lookups, with the real parser for scene, underscored, bare and credited titles.

@@ -283,6 +283,19 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
             decision.Reason.Should().Be(accepted ? null : $"{qualifier} isn't on Kids");
         }
 
+        [TestCase("(Some Remixer’s Mix)", true, "Kids (Some Remixer remix)")]
+        [TestCase("(Some Remixer's Remix)", true, "Kids (Some Remixer remix)")]
+        [TestCase("(Some Remixer’s Mix)", false, "Kids (Other Remixer remix)")]
+        public void should_read_a_possessive_remixer_as_the_name(string qualifier, bool accepted, string track)
+        {
+            var album = GivenAlbum("Kids", new[] { "Kids", track });
+
+            var decision = Subject.IsSatisfiedBy(GivenRelease(qualifier, album), null);
+
+            decision.Accepted.Should().Be(accepted);
+            decision.Reason.Should().Be(accepted ? null : $"{qualifier} isn't on Kids");
+        }
+
         [Test]
         public void should_reject_when_one_of_the_albums_does_not_list_the_remix()
         {

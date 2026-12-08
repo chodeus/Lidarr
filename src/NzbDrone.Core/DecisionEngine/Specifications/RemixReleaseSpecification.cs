@@ -17,6 +17,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
         private static readonly Regex BracketRegex = new Regex(@"[(\[](?<inside>[^()\[\]]*)[)\]]", RegexOptions.Compiled);
         private static readonly Regex RemixerSeparatorRegex = new Regex(@"[&_/,+]|\b(?:and|vs|feat|featuring|ft|with)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex YearRegex = new Regex(@"^(?:19|20)\d{2}$", RegexOptions.Compiled);
+        private static readonly Regex PossessiveRegex = new Regex(@"['’ʼ]s\b", RegexOptions.Compiled);
 
         private static readonly HashSet<string> RemixWords = new HashSet<string>(StringComparer.Ordinal) { "remix", "remixes", "remixed", "rmx", "rework", "vip" };
         private static readonly HashSet<string> MixWords = new HashSet<string>(StringComparer.Ordinal) { "mix", "mixes", "edit", "dub", "bootleg" };
@@ -168,9 +169,10 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             return releases.Select(r => r.Title).Concat(tracks.Select(t => t.Title));
         }
 
+        // "Eric Prydz's" names Eric Prydz, so a track spelled either way matches
         private static IEnumerable<string> Words(string text)
         {
-            return WordRegex.Matches(text.RemoveAccent().ToLowerInvariant()).Select(m => m.Value);
+            return WordRegex.Matches(PossessiveRegex.Replace(text.RemoveAccent().ToLowerInvariant(), string.Empty)).Select(m => m.Value);
         }
     }
 }

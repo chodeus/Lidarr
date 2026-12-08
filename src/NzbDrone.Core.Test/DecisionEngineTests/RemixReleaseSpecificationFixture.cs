@@ -282,5 +282,27 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
 
             Subject.IsSatisfiedBy(GivenRelease(qualifier, album), null).Accepted.Should().BeTrue();
         }
+
+        [TestCase("Galantis - Heartbreak Anthem (with David Guetta & Little Mix) (2021) [FLAC]")]
+        [TestCase("Galantis - Heartbreak Anthem (feat. Little Mix) (2021) [FLAC]")]
+        [TestCase("Galantis - Heartbreak Anthem (ft. Little Mix) (2021) [FLAC]")]
+        [TestCase("Galantis - Heartbreak Anthem (featuring Little Mix) (2021) [FLAC]")]
+        public void should_accept_a_credit_whose_artist_ends_in_a_mix_word(string releaseTitle)
+        {
+            var album = GivenAlbum("Heartbreak Anthem", new[] { "Heartbreak Anthem" });
+
+            Subject.IsSatisfiedBy(GivenParsedRelease(releaseTitle, album), null).Accepted.Should().BeTrue();
+        }
+
+        [Test]
+        public void should_reject_a_remix_named_in_a_credit()
+        {
+            var album = GivenAlbum("Heartbreak Anthem", new[] { "Heartbreak Anthem" });
+
+            var decision = Subject.IsSatisfiedBy(GivenParsedRelease("Galantis - Heartbreak Anthem (with Little Mix) (Netsky Remix) (2021) [FLAC]", album), null);
+
+            decision.Accepted.Should().BeFalse();
+            decision.Reason.Should().Be("(Netsky Remix) isn't on Heartbreak Anthem");
+        }
     }
 }

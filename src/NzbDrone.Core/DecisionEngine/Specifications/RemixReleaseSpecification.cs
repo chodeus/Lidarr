@@ -20,6 +20,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
 
         private static readonly HashSet<string> RemixWords = new HashSet<string>(StringComparer.Ordinal) { "remix", "remixes", "remixed", "rmx", "rework", "vip" };
         private static readonly HashSet<string> MixWords = new HashSet<string>(StringComparer.Ordinal) { "mix", "mixes", "edit", "dub", "bootleg" };
+        private static readonly HashSet<string> CreditWords = new HashSet<string>(StringComparer.Ordinal) { "feat", "ft", "featuring", "with" };
 
         // Too common to match a remixer on, as are the remix and mix words
         private static readonly HashSet<string> VersionWords = new HashSet<string>(StringComparer.Ordinal)
@@ -100,7 +101,13 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
         // A mix, edit, dub or bootleg word counts only inside brackets, right after a word that can name a remixer
         private static bool IsRemix(string title)
         {
-            return Words(title).Any(RemixWords.Contains) || BracketRegex.Matches(title).Any(bracket => AfterName(Words(bracket.Groups["inside"].Value).ToList(), MixWords.Contains));
+            return Words(title).Any(RemixWords.Contains) || BracketRegex.Matches(title).Any(bracket => IsMixTag(Words(bracket.Groups["inside"].Value).ToList()));
+        }
+
+        // "(with Little Mix)" credits an artist: only a remix word makes a credit a remix
+        private static bool IsMixTag(List<string> words)
+        {
+            return !CreditWords.Contains(words.FirstOrDefault() ?? string.Empty) && AfterName(words, MixWords.Contains);
         }
 
         // A number right after a name stays part of it

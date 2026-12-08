@@ -108,6 +108,20 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
             decision.Reason.Should().Be("(Some Remixer Remix) isn't on Album Title");
         }
 
+        [TestCase("Artist Name - Album Title [Some Remixer Remix] MP3 320kbps  CBR", "Album Title (radio edit)", false)]
+        [TestCase("Artist Name - Album Title [Some Remixer Remix] MP3 320kbps  CBR", "Album Title (Some Remixer remix)", true)]
+        [TestCase("Artist Name - Album Title [Some Remixer Remix]-WEB-FLAC-2016 FLAC  16bit 44.1kHz", "Album Title (radio edit)", false)]
+        [TestCase("Artist Name - Album Title (2020) [Remix] [FLAC]", "Album Title (radio edit)", true)]
+        public void should_read_a_square_remix_group_after_the_album_title(string releaseTitle, string track, bool accepted)
+        {
+            var album = GivenAlbum("Album Title", new[] { "Album Title", track });
+
+            var decision = Subject.IsSatisfiedBy(GivenParsedRelease(releaseTitle, album), null);
+
+            decision.Accepted.Should().Be(accepted);
+            decision.Reason.Should().Be(accepted ? null : "[Some Remixer Remix] isn't on Album Title");
+        }
+
         [TestCase("Artist Name - Album Title Remixes (2020) [FLAC]", "Album Title Remixes")]
         [TestCase("Artist_Name-Album_Title_Some_Remixer_Remix-WEB-2020-GRP", "Album Title Some Remixer Remix")]
         [TestCase("Artist Name - Album Title {Some Remixer remix} [FLAC 16bit] [WEB]", "Album Title {Some Remixer remix")]

@@ -38,7 +38,8 @@ namespace NzbDrone.Core.Parser.Model
         // Longest first, then the later brackets first, as a remix tag usually comes last; the plain title last
         public IEnumerable<string> AlbumTitles()
         {
-            var qualifiers = AlbumTitleContinues ? new List<string>() : AlbumQualifiers.Take(MaxQualifiers).ToList();
+            // Round groups up to the first square one, which is mostly a tag such as "[FLAC]" and is left to the remix check
+            var qualifiers = AlbumTitleContinues ? new List<string>() : AlbumQualifiers.TakeWhile(q => q.StartsWith('(')).Take(MaxQualifiers).ToList();
 
             return Enumerable.Range(1, (1 << qualifiers.Count) - 1)
                 .OrderByDescending(mask => BitOperations.PopCount((uint)mask))

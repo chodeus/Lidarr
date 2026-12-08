@@ -221,8 +221,8 @@ namespace NzbDrone.Core.Parser
 
         private static readonly Regex RequestInfoRegex = new Regex(@"\[.+?\]", RegexOptions.Compiled);
 
-        // Parenthesised groups with a letter after the album, past the punctuation it can end on, and the ":" when the title goes on
-        private static readonly Regex AlbumQualifierRegex = new Regex(@"\G(?>(?:[\s._!?'’…]*(?<qualifier>\([^()\[\]]*\p{L}[^()\[\]]*\)))+)(?<colon>[\s._]*:)?", RegexOptions.Compiled);
+        // Bracket groups with a letter after the album, past the punctuation it can end on, and the ":" when the title goes on
+        private static readonly Regex AlbumQualifierRegex = new Regex(@"\G(?>(?:[\s._!?'’…]*(?<qualifier>\([^()\[\]]*\p{L}[^()\[\]]*\)|\[[^()\[\]]*\p{L}[^()\[\]]*\]))+)(?<colon>[\s._]*:)?", RegexOptions.Compiled);
 
         // RedactedParser.GetTitle puts a known release type right after the year
         private static readonly Regex ReleaseTypeRegex = new Regex(@"\(\d{4}\)\s*\[(?<type>[^\[\]]+)\]", RegexOptions.Compiled);
@@ -799,9 +799,12 @@ namespace NzbDrone.Core.Parser
 
             var qualifiers = AlbumQualifierRegex.Match(simpleTitle, album.Index + album.Length);
 
+            // The album title drops a square group inside it, as in "Album Title [Some Remixer Remix]-WEB-FLAC-2016"
+            var inside = RequestInfoRegex.Matches(album.Value).Select(m => m.Value);
+
             // Only a qualifier with no spaces spells them "." or "_"; "(A _ B Remixes)" keeps the "_" between names
-            return (qualifiers.Groups["qualifier"].Captures
-                .Select(c => c.Value.Any(char.IsWhiteSpace) ? c.Value : c.Value.Replace('.', ' ').Replace('_', ' '))
+            return (qualifiers.Groups["qualifier"].Captures.Select(c => c.Value).Concat(inside)
+                .Select(q => q.Any(char.IsWhiteSpace) ? q : q.Replace('.', ' ').Replace('_', ' '))
                 .ToList(), qualifiers.Groups["colon"].Success);
         }
 

@@ -222,7 +222,7 @@ namespace NzbDrone.Core.Parser
         private static readonly Regex RequestInfoRegex = new Regex(@"\[.+?\]", RegexOptions.Compiled);
 
         // Parenthesised groups with a letter right after the album; none when a ":" follows them, as the title goes on
-        private static readonly Regex AlbumQualifierRegex = new Regex(@"\G(?>(?:\s*(?<qualifier>\([^()\[\]]*\p{L}[^()\[\]]*\)))+)(?!\s*:)", RegexOptions.Compiled);
+        private static readonly Regex AlbumQualifierRegex = new Regex(@"\G(?>(?:[\s._]*(?<qualifier>\([^()\[\]]*\p{L}[^()\[\]]*\)))+)(?![\s._]*:)", RegexOptions.Compiled);
 
         // RedactedParser.GetTitle puts a known release type right after the year
         private static readonly Regex ReleaseTypeRegex = new Regex(@"\(\d{4}\)\s*\[(?<type>[^\[\]]+)\]", RegexOptions.Compiled);
@@ -797,7 +797,7 @@ namespace NzbDrone.Core.Parser
 
             var qualifiers = AlbumQualifierRegex.Match(simpleTitle, album.Index + album.Length);
 
-            return qualifiers.Groups["qualifier"].Captures.Select(c => c.Value).ToList();
+            return qualifiers.Groups["qualifier"].Captures.Select(c => c.Value.Replace('.', ' ').Replace('_', ' ')).ToList();
         }
 
         private static string ParseAlbumType(string releaseTitle)

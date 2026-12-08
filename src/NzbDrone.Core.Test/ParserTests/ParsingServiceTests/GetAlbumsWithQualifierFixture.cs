@@ -122,6 +122,16 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
         }
 
         [Test]
+        public void should_take_the_searched_album_with_the_exact_title_over_one_that_cleans_alike()
+        {
+            var upper = GivenAlbum("F For You", new DateTime(2013, 3, 1));
+            var lower = GivenAlbum("F for You", new DateTime(2013, 3, 1));
+            var criteria = new AlbumSearchCriteria { Artist = _artist, Albums = new List<Album> { upper, lower } };
+
+            Subject.GetAlbums(new ParsedAlbumInfo { AlbumTitle = "F for You", ReleaseYear = 2013 }, _artist, criteria).Should().ContainSingle().Which.Id.Should().Be(lower.Id);
+        }
+
+        [Test]
         public void should_not_match_a_searched_album_by_an_empty_clean_title()
         {
             var searched = GivenAlbum("÷", new DateTime(2017, 3, 3));

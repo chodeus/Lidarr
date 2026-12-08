@@ -184,9 +184,14 @@ namespace NzbDrone.Core.Parser
 
         private Album FindAlbumInSearchCriteria(List<Album> albums, string albumTitle, int? releaseYear, string albumType)
         {
-            // Matches as AlbumRepository.FindByTitle does, as a release rarely spells a qualifier in the album's case
+            // Exact title first, as one artist can hold two titles that clean alike; then the clean title, as a release rarely spells a qualifier in the album's case
+            var matchingAlbums = albums.Where(e => e.Title == albumTitle).ToList();
             var cleanTitle = albumTitle.CleanArtistName();
-            var matchingAlbums = albums.Where(e => e.Title == albumTitle || (cleanTitle.IsNotNullOrWhiteSpace() && e.CleanTitle == cleanTitle)).ToList();
+
+            if (matchingAlbums.Empty() && cleanTitle.IsNotNullOrWhiteSpace())
+            {
+                matchingAlbums = albums.Where(e => e.CleanTitle == cleanTitle).ToList();
+            }
 
             if (!matchingAlbums.Any())
             {

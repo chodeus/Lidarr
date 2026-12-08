@@ -1,6 +1,6 @@
 # Year and type helpers for same-title album mapping
 
-Part of the [custom Lidarr image](https://github.com/chodeus/Lidarr/tree/custom) (`ghcr.io/chodeus/lidarr:custom`), which merges this branch into `develop`.
+Part of the [custom Lidarr image](https://github.com/chodeus/Lidarr/tree/custom) (`ghcr.io/chodeus/lidarr:custom`), which merges this branch into `develop`. Reviewed in [#127](https://github.com/chodeus/Lidarr/pull/127).
 
 Building blocks for mapping a release to the artist's same-title album from its year ([#123](https://github.com/chodeus/Lidarr/issues/123)). Nothing calls the new methods on this branch, so its behaviour is unchanged.
 

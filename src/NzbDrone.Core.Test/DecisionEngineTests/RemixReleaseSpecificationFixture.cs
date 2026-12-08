@@ -1,0 +1,226 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FizzWare.NBuilder;
+using FluentAssertions;
+using NUnit.Framework;
+using NzbDrone.Core.DecisionEngine.Specifications;
+using NzbDrone.Core.Music;
+using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Test.Framework;
+
+namespace NzbDrone.Core.Test.DecisionEngineTests
+{
+    // Real release and track lookups: the check reads every release of the album
+    [TestFixture]
+    public class RemixReleaseSpecificationFixture : DbTest<RemixReleaseSpecification, Album>
+    {
+        private ArtistMetadata _metadata;
+
+        [SetUp]
+        public void Setup()
+        {
+            Mocker.SetConstant<IReleaseRepository>(Mocker.Resolve<ReleaseRepository>());
+            Mocker.SetConstant<ITrackRepository>(Mocker.Resolve<TrackRepository>());
+            Mocker.SetConstant<IReleaseService>(Mocker.Resolve<ReleaseService>());
+            Mocker.SetConstant<ITrackService>(Mocker.Resolve<TrackService>());
+
+            _metadata = Db.Insert(Builder<ArtistMetadata>.CreateNew().With(m => m.Id = 0).Build());
+        }
+
+        private Album GivenAlbum(string title, params string[][] releaseTracks)
+        {
+            var album = Db.Insert(Builder<Album>.CreateNew()
+                .With(a => a.Id = 0)
+                .With(a => a.ForeignAlbumId = Guid.NewGuid().ToString())
+                .With(a => a.ArtistMetadataId = _metadata.Id)
+                .With(a => a.Title = title)
+                .Build());
+
+            foreach (var tracks in releaseTracks)
+            {
+                var release = Db.Insert(Builder<AlbumRelease>.CreateNew()
+                    .With(r => r.Id = 0)
+                    .With(r => r.ForeignReleaseId = Guid.NewGuid().ToString())
+                    .With(r => r.AlbumId = album.Id)
+                    .Build());
+
+                foreach (var trackTitle in tracks)
+                {
+                    Db.Insert(Builder<Track>.CreateNew()
+                        .With(t => t.Id = 0)
+                        .With(t => t.ForeignTrackId = Guid.NewGuid().ToString())
+                        .With(t => t.ForeignRecordingId = Guid.NewGuid().ToString())
+                        .With(t => t.AlbumReleaseId = release.Id)
+                        .With(t => t.ArtistMetadataId = _metadata.Id)
+                        .With(t => t.Title = trackTitle)
+                        .Build());
+                }
+            }
+
+            return album;
+        }
+
+        private static RemoteAlbum GivenRelease(string qualifiers, Album album)
+        {
+            var parsed = new ParsedAlbumInfo { AlbumTitle = album.Title, AlbumQualifiers = qualifiers?.Split('|').ToList() ?? new List<string>() };
+
+            return new RemoteAlbum
+            {
+                Release = new ReleaseInfo { Title = $"Artist - {album.Title} {qualifiers} (2024) [FLAC]" },
+                ParsedAlbumInfo = parsed,
+                Albums = new List<Album> { album }
+            };
+        }
+
+        private static RemoteAlbum GivenParsedRelease(string releaseTitle, Album album)
+        {
+            return new RemoteAlbum
+            {
+                Release = new ReleaseInfo { Title = releaseTitle },
+                ParsedAlbumInfo = Parser.Parser.ParseAlbumTitle(releaseTitle),
+                Albums = new List<Album> { album }
+            };
+        }
+
+        [TestCase("Artist.Name-Album.Title.(Some.Remixer.Remix)-(CAT123)-SINGLE-WEB-FLAC-2023-GRP", "Album Title", "Album Title (radio edit)", false)]
+        [TestCase("Artist.Name-Album.Title.(Some.Remixer.Remix)-(CAT123)-SINGLE-WEB-FLAC-2023-GRP", "Album Title", "Album Title (Some Remixer remix)", true)]
+        [TestCase("Artist.Name-Album.Title.(Some.Remixer.Remix)-(CAT123)-SINGLE-WEB-FLAC-2023-GRP", "Album Title (Some Remixer remix)", "Album Title (radio edit)", true)]
+        [TestCase("Artist Name-Album Title (Some Remixer Remix)-(CAT123)-WEB-2025-GRP", "Album Title", "Album Title (radio edit)", false)]
+        public void should_read_a_remix_bracket_the_parsed_album_title_keeps(string releaseTitle, string albumTitle, string track, bool accepted)
+        {
+            var album = GivenAlbum(albumTitle, new[] { "Album Title", track });
+
+            var decision = Subject.IsSatisfiedBy(GivenParsedRelease(releaseTitle, album), null);
+
+            decision.Accepted.Should().Be(accepted);
+            decision.Reason.Should().Be(accepted ? null : $"(Some Remixer Remix) isn't on {albumTitle}");
+        }
+
+        [Test]
+        public void should_find_the_remixer_of_each_remix_bracket_on_its_own_track()
+        {
+            var album = GivenAlbum("Song Title", new[] { "Song Title (Some Remixer remix)", "Song Title (Other Remixer remix)" });
+
+            var decision = Subject.IsSatisfiedBy(GivenParsedRelease("Artist Name - Song Title (Some Remixer Remix) (Other Remixer Remix) (2020) [FLAC]", album), null);
+
+            decision.Accepted.Should().BeTrue();
+        }
+
+        [Test]
+        public void should_find_one_remixer_in_the_album_title_and_another_on_a_track()
+        {
+            var album = GivenAlbum("Kids (Soulwax remix)", new[] { "Kids (MSTRKRFT remix)" });
+
+            Subject.IsSatisfiedBy(GivenRelease("(Soulwax _ MSTRKRFT Remixes)", album), null).Accepted.Should().BeTrue();
+        }
+
+        [Test]
+        public void should_find_each_remixer_a_parsed_title_separates_with_an_underscore()
+        {
+            var album = GivenAlbum("Track One / Track Two", new[] { "Track One (Some Remixer remix)", "Track Two (Other Remixer remix)" });
+
+            var decision = Subject.IsSatisfiedBy(GivenParsedRelease("Artist Name - Track One _ Track Two (Some Remixer _ Other Remixer Remixes) FLAC", album), null);
+
+            decision.Accepted.Should().BeTrue();
+        }
+
+        [TestCase("(Netsky Remix)")]
+        [TestCase("(Netsky Bootleg)")]
+        [TestCase("(Eric Prydz Private Remix)")]
+        [TestCase("(Remixes)")]
+        [TestCase("(Remix Bundle)")]
+        public void should_reject_a_remix_the_album_does_not_list(string qualifier)
+        {
+            var album = GivenAlbum("Satisfaction", new[]
+            {
+                "Satisfaction", "Satisfaction (radio edit)", "Satisfaction (original mix)", "Satisfaction (dub mix)", "Satisfaction (Dub)",
+                "Satisfaction (clean edit)", "Satisfaction (album edit)", "Satisfaction (vocal mix)", "Satisfaction (short edit)"
+            });
+
+            var decision = Subject.IsSatisfiedBy(GivenRelease(qualifier, album), null);
+
+            decision.Accepted.Should().BeFalse();
+            decision.Reason.Should().Be($"{qualifier} isn't on Satisfaction");
+        }
+
+        [TestCase("Kids", "(Soulwax Remix)", "Kids (Soulwax remix)")]
+        [TestCase("Kids", "(Remixes)", "Kids (Soulwax remix)")]
+        [TestCase("Ghosts", "(Jóhann Remix)", "Ghosts (Johann remix)")]
+        [TestCase("Tether", "(Eric Prydz Private Remix)", "Tether (Eric Prydz remix)")]
+        [TestCase("Out of Time", "(Remix Bundle)", "Out of Time (Kaytranada remix)")]
+        [TestCase("Kids", "(2019 Remix)", "Kids (MSTRKRFT remix)")]
+        [TestCase("Higher Ground / If You Want Me to Stay", "(Remixes)", "Higher Ground (Ben’s mix)")]
+        [TestCase("Flowers", "(Remixes)", "Flowers (Sunship edit)")]
+        [TestCase("Titanium", "(Remixes)", "Titanium (Pirapus bootleg)")]
+        public void should_accept_a_remix_a_track_lists(string albumTitle, string qualifier, string track)
+        {
+            var album = GivenAlbum(albumTitle, new[] { albumTitle, track });
+
+            Subject.IsSatisfiedBy(GivenRelease(qualifier, album), null).Accepted.Should().BeTrue();
+        }
+
+        [Test]
+        public void should_accept_a_remix_listed_on_another_release_of_the_album()
+        {
+            var album = GivenAlbum("Kids", new[] { "Kids" }, new[] { "Kids", "Kids (Soulwax remix)" });
+
+            Subject.IsSatisfiedBy(GivenRelease("(Soulwax Remix)", album), null).Accepted.Should().BeTrue();
+        }
+
+        [TestCase("When We Were Young (Seth Hills remix)", true)]
+        [TestCase("When We Were Young (BENNETT remix)", false)]
+        public void should_check_only_the_qualifier_that_names_the_remix(string track, bool accepted)
+        {
+            var album = GivenAlbum("When We Were Young (The Logical Song)", new[] { "When We Were Young (The Logical Song)", track });
+
+            var decision = Subject.IsSatisfiedBy(GivenRelease("(The Logical Song)|(Seth Hills Remix)", album), null);
+
+            decision.Accepted.Should().Be(accepted);
+            decision.Reason.Should().Be(accepted ? null : "(Seth Hills Remix) isn't on When We Were Young (The Logical Song)");
+        }
+
+        [TestCase(true, "A Track Called Jack (Low Steppa Deep Vibe)", "I Want Your Soul (Enrico Sangiuliano remix)")]
+        [TestCase(false, "A Track Called Jack", "I Want Your Soul (Enrico Sangiuliano remix)")]
+        public void should_find_each_remixer_on_some_track(bool accepted, params string[] tracks)
+        {
+            var album = GivenAlbum("A Track Called Jack / I Want Your Soul", tracks);
+
+            var decision = Subject.IsSatisfiedBy(GivenRelease("(Low Steppa _ Enrico Sangiuliano Remixes)", album), null);
+
+            decision.Accepted.Should().Be(accepted);
+            decision.Reason.Should().Be(accepted ? null : "(Low Steppa _ Enrico Sangiuliano Remixes) isn't on A Track Called Jack / I Want Your Soul");
+        }
+
+        [Test]
+        public void should_reject_when_one_of_the_albums_does_not_list_the_remix()
+        {
+            var remoteAlbum = GivenRelease("(Soulwax Remix)", GivenAlbum("Kids", new[] { "Kids (Soulwax remix)" }));
+            remoteAlbum.Albums.Add(GivenAlbum("Time to Pretend", new[] { "Time to Pretend" }));
+
+            Subject.IsSatisfiedBy(remoteAlbum, null).Reason.Should().Be("(Soulwax Remix) isn't on Time to Pretend");
+        }
+
+        [TestCase("Leave a Trace (Goldroom remix)", "(Goldroom Remix)")]
+        [TestCase("Out of Time (Remix Bundle)", "(Remix Bundle)")]
+        [TestCase("Kids (Soulwax mix)", "(Soulwax Remix)")]
+        public void should_accept_a_remix_the_album_title_names(string albumTitle, string qualifier)
+        {
+            var album = GivenAlbum(albumTitle);
+
+            Subject.IsSatisfiedBy(GivenRelease(qualifier, album), null).Accepted.Should().BeTrue();
+        }
+
+        [TestCase("(Original Mix)")]
+        [TestCase("(Bootleg)")]
+        [TestCase("(Radio Edit)")]
+        [TestCase("(Deluxe Edition)")]
+        [TestCase(null)]
+        public void should_accept_a_qualifier_that_is_not_a_remix(string qualifier)
+        {
+            var album = GivenAlbum("Satisfaction", new[] { "Satisfaction" });
+
+            Subject.IsSatisfiedBy(GivenRelease(qualifier, album), null).Accepted.Should().BeTrue();
+        }
+    }
+}

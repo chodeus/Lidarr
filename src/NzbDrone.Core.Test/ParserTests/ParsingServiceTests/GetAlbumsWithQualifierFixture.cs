@@ -88,7 +88,7 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
         }
 
         [Test]
-        public void should_drop_the_last_qualifier_when_no_album_carries_them_all()
+        public void should_drop_the_qualifier_no_album_carries()
         {
             var single = GivenAlbum("When We Were Young (The Logical Song)", new DateTime(2015, 3, 1));
 

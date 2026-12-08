@@ -222,11 +222,13 @@ namespace NzbDrone.Core.Download.Pending
         public void RemovePendingQueueItems(int queueId)
         {
             var targetItem = FindPendingRelease(queueId);
-            var artistReleases = _repository.AllByArtistId(targetItem.ArtistId);
+            var targetAlbumIds = targetItem.RemoteAlbum.Albums.Select(a => a.Id).ToList();
+            var artistReleases = GetPendingReleases(targetItem.ArtistId);
 
+            // A remix and its original share AlbumTitle but map to different albums
             var releasesToRemove = artistReleases.Where(
                 c => c.ParsedAlbumInfo.AlbumTitle == targetItem.ParsedAlbumInfo.AlbumTitle &&
-                     c.ParsedAlbumInfo.AlbumQualifiers.SequenceEqual(targetItem.ParsedAlbumInfo.AlbumQualifiers));
+                     c.RemoteAlbum.Albums.Any(a => targetAlbumIds.Contains(a.Id)));
 
             _repository.DeleteMany(releasesToRemove.Select(c => c.Id));
         }

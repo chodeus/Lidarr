@@ -100,19 +100,26 @@ namespace NzbDrone.Core.Test.Download.Pending.PendingReleaseServiceTests
             AssertRemoved(1, 2);
         }
 
-        [Test]
-        public void should_not_remove_the_same_title_with_other_qualifiers()
+        [TestCase(2, 2, 3)]
+        [TestCase(1, 1, 4)]
+        public void should_remove_only_the_same_title_mapped_to_the_same_album(int target, params int[] removed)
         {
+            var remix = Builder<Album>.CreateNew().With(a => a.Id = _album.Id + 1).Build();
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.GetAlbums(It.Is<ParsedAlbumInfo>(p => p.AlbumQualifiers.Contains("(Some Remix)")), It.IsAny<Artist>(), null))
+                  .Returns(new List<Album> { remix });
+
             AddPending(1, "Album 1");
             AddPending(2, "Album 1", "(Some Remix)");
             AddPending(3, "Album 1", "(Some Remix)");
-            AddPending(4, "Album 1", "(Other Remix)");
+            AddPending(4, "Album 1", "(Deluxe Edition)");
 
-            var queueId = HashConverter.GetHashInt31(string.Format("pending-{0}-album{1}", 2, _album.Id));
+            var queueId = HashConverter.GetHashInt31(string.Format("pending-{0}-album{1}", target, target == 2 ? remix.Id : _album.Id));
 
             Subject.RemovePendingQueueItems(queueId);
 
-            AssertRemoved(2, 3);
+            AssertRemoved(removed);
         }
 
         private void AssertRemoved(params int[] ids)

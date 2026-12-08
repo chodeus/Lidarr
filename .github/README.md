@@ -1,17 +1,31 @@
-# Fix torrent search grabbing a single for an album
+# Fix remix releases grabbed for the original
 
-Part of the [custom Lidarr image](https://github.com/chodeus/Lidarr/tree/custom) (`ghcr.io/chodeus/lidarr:custom`), which merges this branch into `develop`. Reviewed in [#105](https://github.com/chodeus/Lidarr/pull/105).
+Part of the [custom Lidarr image](https://github.com/chodeus/Lidarr/tree/custom) (`ghcr.io/chodeus/lidarr:custom`), which merges this branch into `develop`. Reviewed in [#124](https://github.com/chodeus/Lidarr/pull/124) and [#125](https://github.com/chodeus/Lidarr/pull/125).
 
-Torrent search could map a release to an album of another type: an `[Album]` torrent was grabbed for a single with the same name, and the reverse. Fixes [#97](https://github.com/chodeus/Lidarr/issues/97).
+The parser dropped a bracketed qualifier from the album title, so a remix release such as "Satisfaction (Netsky Remix)" was grabbed for the original "Satisfaction". From [#119](https://github.com/chodeus/Lidarr/issues/119).
 
-- The parser reads the release type that Redacted puts after the year, `(2001) [Single]`, into `ParsedAlbumInfo.AlbumType`.
-- `AlbumTypeSpecification` rejects a torrent whose type is Single against an Album, or the reverse. Single vs EP and EP vs Album still pass, since trackers and MusicBrainz can disagree there. Other protocols are not checked: a store indexer can pass on a store label that is wrong.
-- When a search holds a single and an album with the same title and year, the release type picks between them before the year does.
+Mapping ([#124](https://github.com/chodeus/Lidarr/pull/124)):
+
+- A release titled "Satisfaction (Netsky Remix)" now maps to the artist's album "Satisfaction (Netsky Remix)" when there is one, and to "Satisfaction" only when there isn't.
+- The parser keeps the parenthesised groups right after the album title (`AlbumQualifiers`). The lookup tries the first 3 groups, longest first and, between equal lengths, the later groups first. So "Titanium (feat. Sia) (X Remix)" finds "Titanium (X Remix)".
+- No groups are kept when a ":" follows them, as in "Red (Taylor's Version): … Chapter", because the title goes on after them.
+- The search list is matched by clean title, as the library already is: albums mostly spell "(X remix)" in lower case.
+- A single-album search accepts a release whose title, with some or none of its groups, is the searched album.
+- Removing a pending item no longer removes same-title releases that map to another album, such as a remix's original.
+
+Remix check ([#125](https://github.com/chodeus/Lidarr/pull/125)):
+
+- A release whose title names a remix is refused when the album it maps to doesn't list that remix: neither the album title nor any track title, on any of the album's releases, names the remixer.
+- Remix words are remix, remixes, remixed, rmx, rework and VIP. "Mix", "edit", "dub" and "bootleg" count only right after a name, as in "(Netsky Mix)", so "(Extended Mix)", "(DJ Mix)" and "(Bootleg)" are not remixes.
+- Each named remixer has to appear somewhere on the album, in its title or on a track, because an EP spreads its remixes over its tracks. A number stays part of a name, as in "(808 State Remix)"; a year doesn't. "(Remixes)" names nobody, so any remix track is enough.
+- Scene titles that keep the bracket in the album title, such as "Trials.(Jon.Casey.Remix)", are read the same way.
+- A remix word outside any bracket, as in "Album_Title_Some_Remixer_Remix", can't be told apart from the title's own words, so there any remix on the album is enough.
 
 Summary by CodeRabbit:
 
-- Release titles now recognize Album, EP, and Single types, helping match releases to the corresponding album.
-- When albums share a title and year, matching release type takes priority over year proximity.
-- Torrent releases with known types that differ substantially from an album's type are filtered out. Matching or neighboring types are accepted; discographies, unknown types, and releases from other protocols are not rejected by this check.
+- Release titles can include qualifiers such as "Remix" or "Deluxe" to help identify the intended album. Album matching considers combinations of up to three qualifiers, as well as the plain title.
+- Search results with alternate qualified album titles can now match the searched album.
+- Removing a queued release now preserves same-title releases that are mapped to a different album.
+- Release matching now checks remix labels against album titles and track information. Releases with a named remixer or remix qualifier are filtered out when the matching album or a track does not reflect the remix. Non-remix qualifiers and releases whose album title identifies the remix continue to be accepted.
 
-Tests: every Gazelle type the parser maps, rejects and accepts per type pair, a second or unknown album, discography, other protocols, and the same-title tie-break.
+Tests: the groups the parser keeps and the ones it doesn't, mapping through the real album lookup, the search check, pending removal against stored rows, and the remix check through the real release and track lookups, with the real parser for scene, underscored and bare titles.

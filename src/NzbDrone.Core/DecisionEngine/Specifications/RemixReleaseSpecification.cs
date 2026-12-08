@@ -6,6 +6,7 @@ using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.IndexerSearch.Definitions;
 using NzbDrone.Core.Music;
+using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 
 namespace NzbDrone.Core.DecisionEngine.Specifications
@@ -51,12 +52,15 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
                 .Where(IsRemix)
                 .ToList();
 
-            if (remixes.Empty())
+            // Outside brackets a remixer can't be told from the title's own words, so any remix on the album will do
+            var bare = remixes.Empty();
+
+            if (bare && !IsRemix(parsed.AlbumTitle))
             {
                 return Decision.Accept();
             }
 
-            var remix = string.Join(" ", remixes);
+            var remix = bare ? parsed.AlbumTitle : string.Join(" ", remixes);
 
             // A number belongs to the name around it; a year or a number alone names nobody
             var remixers = remixes.SelectMany(r => RemixerSeparatorRegex.Split(r))
@@ -67,7 +71,8 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
 
             foreach (var album in subject.Albums)
             {
-                if (ListsRemix(new[] { album.Title }, remixers) || ListsRemix(TrackTitles(album).Prepend(album.Title), remixers))
+                // A bare title that cleans to the album's own title names that album
+                if ((bare && album.Title.CleanArtistName() == parsed.AlbumTitle.CleanArtistName()) || ListsRemix(new[] { album.Title }, remixers) || ListsRemix(TrackTitles(album).Prepend(album.Title), remixers))
                 {
                     continue;
                 }

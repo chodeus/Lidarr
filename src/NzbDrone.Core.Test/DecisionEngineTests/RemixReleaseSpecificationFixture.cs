@@ -97,6 +97,29 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
             decision.Reason.Should().Be(accepted ? null : $"(Some Remixer Remix) isn't on {albumTitle}");
         }
 
+        [TestCase("Artist Name - Album Title Remixes (2020) [FLAC]", "Album Title Remixes")]
+        [TestCase("Artist_Name-Album_Title_Some_Remixer_Remix-WEB-2020-GRP", "Album Title Some Remixer Remix")]
+        [TestCase("Artist Name - Album Title {Some Remixer remix} [FLAC 16bit] [WEB]", "Album Title {Some Remixer remix")]
+        public void should_reject_a_remix_outside_brackets_the_album_does_not_list(string releaseTitle, string remix)
+        {
+            var album = GivenAlbum("Album Title", new[] { "Album Title", "Album Title (radio edit)" });
+
+            var decision = Subject.IsSatisfiedBy(GivenParsedRelease(releaseTitle, album), null);
+
+            decision.Accepted.Should().BeFalse();
+            decision.Reason.Should().Be($"{remix} isn't on Album Title");
+        }
+
+        [TestCase("Artist Name - Album Title Remixes (2020) [FLAC]", "Album Title", "Album Title (Other Remixer remix)")]
+        [TestCase("Artist Name - Album Title Remixes (2020) [FLAC]", "Album Title (Remixes, Pt. 1)", "Album Title")]
+        [TestCase("Artist Name - Album Title VIP (2020) [FLAC]", "Album Title V.I.P", "Album Title V.I.P")]
+        public void should_accept_a_remix_outside_brackets_the_album_lists(string releaseTitle, string albumTitle, string track)
+        {
+            var album = GivenAlbum(albumTitle, new[] { track });
+
+            Subject.IsSatisfiedBy(GivenParsedRelease(releaseTitle, album), null).Accepted.Should().BeTrue();
+        }
+
         [Test]
         public void should_find_the_remixer_of_each_remix_bracket_on_its_own_track()
         {

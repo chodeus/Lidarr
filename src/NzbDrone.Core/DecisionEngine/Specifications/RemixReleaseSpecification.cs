@@ -12,21 +12,18 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
 {
     public class RemixReleaseSpecification : IDecisionEngineSpecification
     {
-        // "Bootleg" alone can mean an unofficial recording; after a name it is a remix
-        private const string BootlegWord = "bootleg";
-
         private static readonly Regex WordRegex = new Regex(@"[\p{L}\p{N}]+", RegexOptions.Compiled);
         private static readonly Regex BracketRegex = new Regex(@"[(\[](?<inside>[^()\[\]]*)[)\]]", RegexOptions.Compiled);
         private static readonly Regex RemixerSeparatorRegex = new Regex(@"[&_/,+]|\b(?:and|x|vs|feat|ft)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly HashSet<string> RemixWords = new HashSet<string>(StringComparer.Ordinal) { "remix", "remixes", "remixed", "rmx", "rework", "vip" };
-        private static readonly HashSet<string> MixWords = new HashSet<string>(StringComparer.Ordinal) { "mix", "mixes", "edit", "dub", BootlegWord };
+        private static readonly HashSet<string> MixWords = new HashSet<string>(StringComparer.Ordinal) { "mix", "mixes", "edit", "dub", "bootleg" };
 
         // Too common to match a remixer on, as are the remix and mix words
         private static readonly HashSet<string> VersionWords = new HashSet<string>(StringComparer.Ordinal)
         {
             "extended", "original", "radio", "club", "version", "instrumental", "official", "private", "ep", "single", "bundle", "pack", "the", "by",
-            "clean", "explicit", "album", "short", "vocal", "acapella", "cappella", "mono", "stereo"
+            "clean", "explicit", "album", "short", "vocal", "acapella", "cappella", "mono", "stereo", "dj"
         };
 
         private readonly IReleaseService _releaseService;
@@ -50,7 +47,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             // A scene title can keep its brackets in AlbumTitle
             var remixes = BracketRegex.Matches(parsed.AlbumTitle).Select(m => m.Value)
                 .Concat(parsed.AlbumQualifiers)
-                .Where(IsRemixTag)
+                .Where(IsRemix)
                 .ToList();
 
             if (remixes.Empty())
@@ -89,13 +86,6 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             var titleWords = titles.Select(t => Words(t).ToList()).ToList();
 
             return remixers.All(name => titleWords.Any(words => name.All(words.Contains)));
-        }
-
-        private static bool IsRemixTag(string qualifier)
-        {
-            var words = Words(qualifier).ToList();
-
-            return words.Any(RemixWords.Contains) || AfterName(words, word => word == BootlegWord);
         }
 
         // A mix, edit, dub or bootleg word counts only inside brackets, right after a word that can name a remixer

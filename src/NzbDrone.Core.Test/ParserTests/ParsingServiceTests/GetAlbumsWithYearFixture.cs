@@ -223,6 +223,10 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
                 ReleaseDate = "2010"
             };
 
+            Mocker.GetMock<IAlbumService>()
+                .Setup(s => s.GetAlbumsByTitle(album2011.ArtistMetadataId, "Greatest Hits"))
+                .Returns(new List<Album> { album2011 });
+
             var result = Subject.GetAlbums(parsed, _artist, criteria);
 
             result.Should().HaveCount(1);

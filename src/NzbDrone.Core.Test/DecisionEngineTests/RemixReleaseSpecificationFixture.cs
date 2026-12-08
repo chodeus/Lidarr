@@ -199,6 +199,21 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
             Subject.IsSatisfiedBy(GivenRelease("(Soulwax Remix)", album), null).Accepted.Should().BeTrue();
         }
 
+        [TestCase("Gold Dust (10th Anniversary Remixes)", true)]
+        [TestCase("Gold Dust", false)]
+        public void should_accept_a_remix_a_release_title_names(string releaseTitle, bool accepted)
+        {
+            var album = GivenAlbum("Gold Dust", new[] { "Gold Dust (radio edit)", "Gold Dust (Bou & Used remix)" });
+            var release = Db.Single<AlbumRelease>();
+            release.Title = releaseTitle;
+            Db.Update(release);
+
+            var decision = Subject.IsSatisfiedBy(GivenRelease("(10th Anniversary Remixes)", album), null);
+
+            decision.Accepted.Should().Be(accepted);
+            decision.Reason.Should().Be(accepted ? null : "(10th Anniversary Remixes) isn't on Gold Dust");
+        }
+
         [TestCase("When We Were Young (Seth Hills remix)", true)]
         [TestCase("When We Were Young (BENNETT remix)", false)]
         public void should_check_only_the_qualifier_that_names_the_remix(string track, bool accepted)

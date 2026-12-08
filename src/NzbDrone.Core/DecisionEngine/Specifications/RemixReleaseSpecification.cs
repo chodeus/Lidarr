@@ -72,7 +72,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             foreach (var album in subject.Albums)
             {
                 // A bare title that cleans to the album's own title names that album
-                if ((bare && album.Title.CleanArtistName() == parsed.AlbumTitle.CleanArtistName()) || ListsRemix(new[] { album.Title }, remixers) || ListsRemix(TrackTitles(album).Prepend(album.Title), remixers))
+                if ((bare && album.Title.CleanArtistName() == parsed.AlbumTitle.CleanArtistName()) || ListsRemix(new[] { album.Title }, remixers) || ListsRemix(ReleaseTitles(album).Prepend(album.Title), remixers))
                 {
                     continue;
                 }
@@ -132,11 +132,12 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
         }
 
         // Every release, not only the monitored one: an import can switch to the release that holds the remix
-        private IEnumerable<string> TrackTitles(Album album)
+        private IEnumerable<string> ReleaseTitles(Album album)
         {
-            var releaseIds = _releaseService.GetReleasesByAlbum(album.Id).Select(r => r.Id).ToList();
+            var releases = _releaseService.GetReleasesByAlbum(album.Id);
+            var tracks = _trackService.GetTracksByReleases(releases.Select(r => r.Id).ToList());
 
-            return _trackService.GetTracksByReleases(releaseIds).Select(t => t.Title);
+            return releases.Select(r => r.Title).Concat(tracks.Select(t => t.Title));
         }
 
         private static IEnumerable<string> Words(string text)

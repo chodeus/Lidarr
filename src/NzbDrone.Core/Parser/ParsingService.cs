@@ -187,15 +187,17 @@ namespace NzbDrone.Core.Parser
         {
             var year = parsedAlbumInfo.ReleaseYear;
 
-            if (!year.HasValue || AlbumYearMatcher.IsReleasedInYear(album, year.Value))
+            // An undated album's year is unknown, as in AlbumYearMatcher.Match
+            if (!year.HasValue || !AlbumYearMatcher.HasDate(album.ReleaseDate) || AlbumYearMatcher.IsReleasedInYear(album, year.Value))
             {
                 return album;
             }
 
             var releaseType = parsedAlbumInfo.AlbumType;
 
+            // Type check first: the year check can load releases from the database
             var other = GetAlbumsWithTitleOf(album)
-                .Where(a => AlbumYearMatcher.IsReleasedInYear(a, year.Value) && MayMove(releaseType, album, a))
+                .Where(a => a.Id != album.Id && MayMove(releaseType, album, a) && AlbumYearMatcher.IsReleasedInYear(a, year.Value))
                 .OrderBy(a => AlbumTypeRank.Distance(releaseType, a.AlbumType) ?? int.MaxValue)
                 .ThenBy(a => a.Id)
                 .FirstOrDefault();
@@ -224,11 +226,11 @@ namespace NzbDrone.Core.Parser
         {
             if (releaseType == null)
             {
-                // An album's later pressing can carry the year of a same-title single, so no move to a smaller type
+                // An album's later pressing can carry the year of a same-title single, so no move to a smaller type, nor from Single, EP or Album to Broadcast or Other
                 var mappedRank = AlbumTypeRank.Of(mapped.AlbumType);
                 var otherRank = AlbumTypeRank.Of(other.AlbumType);
 
-                return mappedRank == null || otherRank == null || otherRank >= mappedRank;
+                return mappedRank == null || otherRank >= mappedRank;
             }
 
             var mappedDistance = AlbumTypeRank.Distance(releaseType, mapped.AlbumType);

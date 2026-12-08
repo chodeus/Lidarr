@@ -114,7 +114,7 @@ namespace NzbDrone.Core.Music
         }
 
         // The metadata server sends 0001-01-01 for a release group with no date
-        private static bool HasDate(DateTime? date)
+        public static bool HasDate(DateTime? date)
         {
             return date.HasValue && date.Value.Year > 1;
         }

@@ -53,6 +53,19 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
             return new AlbumSearchCriteria { Artist = _artist, Albums = new List<Album> { album } };
         }
 
+        // Stands in for the database lazy load of a stored album's releases
+        private class CountingReleases : LazyLoaded<List<AlbumRelease>>
+        {
+            public int Loads { get; private set; }
+
+            public override void LazyLoad()
+            {
+                Loads++;
+                _value = new List<AlbumRelease>();
+                IsLoaded = true;
+            }
+        }
+
         [TestCase("Artist Name - Song Title (2024) [EP] [FLAC Lossless / WEB]", "Album", 2025, "Single", 2024)]
         [TestCase("Artist Name - Song Title (2001) [Single] [UK 2001] [FLAC Lossless / CD / Log (100%) / Cue]", "Single", 2006, "Single", 2001)]
         [TestCase("Artist Name - Song Title - 2001 [FLAC 16bit] [WEB]", "Single", 2006, "Single", 2001)]
@@ -69,7 +82,6 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
 
         [TestCase("Artist Name - Song Title (2024) [Single] [FLAC Lossless / WEB]", "Other", "Single")]
         [TestCase("Artist Name - Song Title (2024) [FLAC Lossless / WEB]", "Other", "Single")]
-        [TestCase("Artist Name - Song Title (2024) [FLAC Lossless / WEB]", "Album", "Other")]
         [TestCase("Artist Name - Song Title (2024) [FLAC Lossless / WEB]", "Single", "Album")]
         [TestCase("Artist Name - Song Title (2024) [FLAC Lossless / WEB]", "EP", "Album")]
         [TestCase("Artist Name - Song Title (2024) [FLAC Lossless / WEB]", "Single", "EP")]
@@ -87,6 +99,8 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
         [TestCase("Artist Name - Song Title (2024) [Single] [FLAC Lossless / WEB]", "Single", "Other")]
         [TestCase("Artist Name - Song Title (2024) [Single] [FLAC Lossless / WEB]", "Album", "Other")]
         [TestCase("Artist Name - Song Title (2024) [FLAC Lossless / WEB]", "Album", "Single")]
+        [TestCase("Artist Name - Song Title (2024) [FLAC Lossless / WEB]", "Album", "Other")]
+        [TestCase("Artist Name - Song Title (2024) [FLAC Lossless / WEB]", "Single", "Broadcast")]
         [TestCase("Artist Name - Song Title - 2024 [FLAC 16bit] [WEB]", "Album", "EP")]
         [TestCase("Artist Name - Song Title (2024) [FLAC Lossless / WEB]", "EP", "Single")]
         public void should_keep_the_searched_album_when_the_types_do_not_allow_a_move(string title, string searchedType, string otherType)
@@ -133,6 +147,40 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
 
             result.Should().ContainSingle().Which.Should().BeSameAs(searched);
             Mocker.GetMock<IAlbumService>().Verify(s => s.GetAlbumsByArtistMetadataId(It.IsAny<int>()), Times.Never());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void should_keep_an_undated_searched_album(bool dated0001)
+        {
+            var searched = GivenAlbum(1, "Song Title", "Single", 2025);
+            searched.ReleaseDate = dated0001 ? new DateTime(1, 1, 1) : null;
+            GivenSameTitleAlbums(searched, GivenAlbum(2, "Song Title", "Album", 2024));
+
+            var result = Subject.GetAlbums(Parser.Parser.ParseAlbumTitle("Artist Name - Song Title (2024) [FLAC Lossless / WEB]"), _artist, GivenSearchFor(searched));
+
+            result.Should().ContainSingle().Which.Should().BeSameAs(searched);
+        }
+
+        [Test]
+        public void should_not_load_releases_of_the_mapped_album_or_of_an_album_of_a_refused_type()
+        {
+            var searched = GivenAlbum(1, "Song Title", "Album", 2025);
+            var storedSearched = GivenAlbum(1, "Song Title", "Album", 2025);
+            var refused = GivenAlbum(3, "Song Title", "Other", 2023);
+            var other = GivenAlbum(2, "Song Title", "Single", 2024);
+            storedSearched.AlbumReleases = new CountingReleases();
+            refused.AlbumReleases = new CountingReleases();
+
+            Mocker.GetMock<IAlbumService>()
+                .Setup(s => s.GetAlbumsByArtistMetadataId(1))
+                .Returns(new List<Album> { storedSearched, refused, other });
+
+            var result = Subject.GetAlbums(Parser.Parser.ParseAlbumTitle("Artist Name - Song Title (2024) [EP] [FLAC Lossless / WEB]"), _artist, GivenSearchFor(searched));
+
+            result.Should().ContainSingle().Which.Should().BeSameAs(other);
+            ((CountingReleases)storedSearched.AlbumReleases).Loads.Should().Be(0);
+            ((CountingReleases)refused.AlbumReleases).Loads.Should().Be(0);
         }
 
         [Test]

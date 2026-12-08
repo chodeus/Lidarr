@@ -254,6 +254,24 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
             decision.Reason.Should().Be(accepted ? null : "(Low Steppa _ Enrico Sangiuliano Remixes) isn't on A Track Called Jack / I Want Your Soul");
         }
 
+        [TestCase("(X Remix)", false, "Kids (Soulwax remix)")]
+        [TestCase("(X Remix)", true, "Kids (X remix)")]
+        [TestCase("(X Ambassadors Remix)", false, "Kids (The Ambassadors remix)")]
+        [TestCase("(X Ambassadors Remix)", true, "Kids (X Ambassadors remix)")]
+        [TestCase("(Project X Remix)", false, "Kids (Project Pablo remix)")]
+        [TestCase("(Project X Remix)", true, "Kids (Project X remix)")]
+        [TestCase("(Soulwax x MSTRKRFT Remix)", true, "Kids (Soulwax remix)", "Kids (MSTRKRFT remix)")]
+        [TestCase("(Soulwax x MSTRKRFT Remix)", false, "Kids (Soulwax remix)")]
+        public void should_read_x_as_a_separator_only_between_names(string qualifier, bool accepted, params string[] tracks)
+        {
+            var album = GivenAlbum("Kids", tracks.Prepend("Kids").ToArray());
+
+            var decision = Subject.IsSatisfiedBy(GivenRelease(qualifier, album), null);
+
+            decision.Accepted.Should().Be(accepted);
+            decision.Reason.Should().Be(accepted ? null : $"{qualifier} isn't on Kids");
+        }
+
         [Test]
         public void should_reject_when_one_of_the_albums_does_not_list_the_remix()
         {

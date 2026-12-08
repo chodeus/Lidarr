@@ -15,7 +15,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
     {
         private static readonly Regex WordRegex = new Regex(@"[\p{L}\p{N}]+", RegexOptions.Compiled);
         private static readonly Regex BracketRegex = new Regex(@"[(\[](?<inside>[^()\[\]]*)[)\]]", RegexOptions.Compiled);
-        private static readonly Regex RemixerSeparatorRegex = new Regex(@"[&_/,+]|\b(?:and|x|vs|feat|featuring|ft|with)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex RemixerSeparatorRegex = new Regex(@"[&_/,+]|\b(?:and|vs|feat|featuring|ft|with)\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex YearRegex = new Regex(@"^(?:19|20)\d{2}$", RegexOptions.Compiled);
 
         private static readonly HashSet<string> RemixWords = new HashSet<string>(StringComparer.Ordinal) { "remix", "remixes", "remixed", "rmx", "rework", "vip" };
@@ -65,7 +65,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
 
             // A number belongs to the name around it; a year or a number alone names nobody
             var remixers = remixes.SelectMany(r => RemixerSeparatorRegex.Split(r))
-                .Select(name => Words(name).ToList())
+                .SelectMany(name => SplitOnX(Words(name).ToList()))
                 .Where(words => words.Any(IsNameWord))
                 .Select(words => words.Where(word => IsNameWord(word) || IsNameNumber(word)).ToList())
                 .ToList();
@@ -96,6 +96,27 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             var titleWords = titles.Select(t => Words(t).ToList()).ToList();
 
             return remixers.All(name => titleWords.Any(words => name.All(words.Contains)));
+        }
+
+        // "x" joins two names, as in "(Soulwax x MSTRKRFT Remix)"; with no name on one side it is part of one: "(X Ambassadors Remix)", "(Project X Remix)"
+        private static IEnumerable<List<string>> SplitOnX(List<string> words)
+        {
+            var name = new List<string>();
+
+            for (var i = 0; i < words.Count; i++)
+            {
+                if (words[i] == "x" && name.Any(IsNameWord) && words.Skip(i + 1).Any(IsNameWord))
+                {
+                    yield return name;
+                    name = new List<string>();
+                }
+                else
+                {
+                    name.Add(words[i]);
+                }
+            }
+
+            yield return name;
         }
 
         // A mix, edit, dub or bootleg word counts only inside brackets, right after a word that can name a remixer

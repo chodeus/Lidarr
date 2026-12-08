@@ -17,7 +17,7 @@ Remix check ([#125](https://github.com/chodeus/Lidarr/pull/125)):
 
 - A release whose title names a remix is refused when the album it maps to doesn't list that remix: no album, release or track title, on any of the album's releases, names the remixer.
 - Remix words are remix, remixes, remixed, rmx, rework and VIP. "Mix", "edit", "dub" and "bootleg" count only right after a name, as in "(Netsky Mix)", so "(Extended Mix)", "(DJ Mix)" and "(Bootleg)" are not remixes.
-- Each named remixer has to appear somewhere on the album, in a title or on a track, because an EP spreads its remixes over its tracks. A number stays part of a name, as in "(808 State Remix)"; a year doesn't. "(Remixes)" names nobody, so any remix track is enough.
+- Each named remixer has to appear somewhere on the album, in a title or on a track, because an EP spreads its remixes over its tracks. A number stays part of a name, as in "(808 State Remix)"; a year doesn't. "x" splits two names, as in "(Soulwax x MSTRKRFT Remix)", but stays part of "(X Ambassadors Remix)" and "(Project X Remix)". "(Remixes)" names nobody, so any remix track is enough.
 - Scene titles that keep the bracket in the album title, such as "Trials.(Jon.Casey.Remix)", are read the same way.
 - A remix word outside any bracket, as in "Album_Title_Some_Remixer_Remix", can't be told apart from the title's own words, so there any remix on the album is enough.
 - A credit such as "(with David Guetta & Little Mix)" is not a remix: in a bracket that opens with feat, ft, featuring or with, only a remix word counts.

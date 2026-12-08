@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Serialization;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Qualities;
@@ -9,6 +10,7 @@ namespace NzbDrone.Core.Parser.Model
     {
         public string ReleaseTitle { get; set; }
         public string AlbumTitle { get; set; }
+        public List<string> AlbumQualifiers { get; set; } = new List<string>();
         public string ArtistName { get; set; }
         public string AlbumType { get; set; }
         public ArtistTitleInfo ArtistTitleInfo { get; set; }
@@ -25,6 +27,15 @@ namespace NzbDrone.Core.Parser.Model
 
         [JsonIgnore]
         public Dictionary<string, object> ExtraInfo { get; set; } = new Dictionary<string, object>();
+
+        // Longest first: "Title (A) (B)", then "Title (A)"
+        public IEnumerable<string> AlbumTitlesWithQualifiers()
+        {
+            for (var count = AlbumQualifiers.Count; count > 0; count--)
+            {
+                yield return $"{AlbumTitle} {string.Join(" ", AlbumQualifiers.Take(count))}";
+            }
+        }
 
         public override string ToString()
         {

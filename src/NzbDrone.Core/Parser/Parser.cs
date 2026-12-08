@@ -221,6 +221,9 @@ namespace NzbDrone.Core.Parser
 
         private static readonly Regex RequestInfoRegex = new Regex(@"\[.+?\]", RegexOptions.Compiled);
 
+        // Parenthesised groups right after the album, such as "(Netsky Remix)"; none when a ":" follows them, as the title goes on
+        private static readonly Regex AlbumQualifierRegex = new Regex(@"\G(?>(?:\s*(?<qualifier>\([^()\[\]]*\p{L}[^()\[\]]*\)))+)(?!\s*:)", RegexOptions.Compiled);
+
         // RedactedParser.GetTitle puts a known release type right after the year
         private static readonly Regex ReleaseTypeRegex = new Regex(@"\(\d{4}\)\s*\[(?<type>[^\[\]]+)\]", RegexOptions.Compiled);
 
@@ -390,7 +393,7 @@ namespace NzbDrone.Core.Parser
                 {
                     try
                     {
-                        var result = ParseAlbumMatchCollection(match, releaseTitle);
+                        var result = ParseAlbumMatchCollection(match, releaseTitle, simpleTitle);
 
                         if (result != null)
                         {
@@ -485,7 +488,7 @@ namespace NzbDrone.Core.Parser
                         Logger.Trace(regex);
                         try
                         {
-                            var result = ParseAlbumMatchCollection(match, releaseTitle);
+                            var result = ParseAlbumMatchCollection(match, releaseTitle, simpleTitle);
 
                             if (result != null)
                             {
@@ -734,7 +737,7 @@ namespace NzbDrone.Core.Parser
             return parseResult.ArtistName;
         }
 
-        private static ParsedAlbumInfo ParseAlbumMatchCollection(MatchCollection matchCollection, string releaseTitle)
+        private static ParsedAlbumInfo ParseAlbumMatchCollection(MatchCollection matchCollection, string releaseTitle, string simpleTitle)
         {
             var artistName = matchCollection[0].Groups["artist"].Value.Replace('.', ' ').Replace('_', ' ');
             var albumTitle = matchCollection[0].Groups["album"].Value.Replace('.', ' ').Replace('_', ' ');
@@ -750,6 +753,7 @@ namespace NzbDrone.Core.Parser
                 ReleaseTitle = releaseTitle,
                 ArtistName = artistName,
                 AlbumTitle = albumTitle,
+                AlbumQualifiers = ParseAlbumQualifiers(matchCollection[0], simpleTitle),
                 AlbumType = ParseAlbumType(releaseTitle),
                 ArtistTitleInfo = GetArtistTitleInfo(artistName),
                 ReleaseDate = releaseYear?.ToString() ?? string.Empty,
@@ -780,6 +784,20 @@ namespace NzbDrone.Core.Parser
             Logger.Debug("Album Parsed. {0}", result);
 
             return result;
+        }
+
+        private static List<string> ParseAlbumQualifiers(Match match, string simpleTitle)
+        {
+            var album = match.Groups["album"];
+
+            if (!album.Success)
+            {
+                return new List<string>();
+            }
+
+            var qualifiers = AlbumQualifierRegex.Match(simpleTitle, album.Index + album.Length);
+
+            return qualifiers.Groups["qualifier"].Captures.Select(c => c.Value).ToList();
         }
 
         private static string ParseAlbumType(string releaseTitle)

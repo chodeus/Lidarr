@@ -30,7 +30,10 @@ namespace NzbDrone.Core.DecisionEngine.Specifications.Search
                 return Decision.Accept();
             }
 
-            if (Parser.Parser.CleanArtistName(singleAlbumSpec.AlbumTitle) != Parser.Parser.CleanArtistName(remoteAlbum.ParsedAlbumInfo.AlbumTitle))
+            var searchedTitle = Parser.Parser.CleanArtistName(singleAlbumSpec.AlbumTitle);
+            var parsedTitles = remoteAlbum.ParsedAlbumInfo.AlbumTitlesWithQualifiers().Append(remoteAlbum.ParsedAlbumInfo.AlbumTitle);
+
+            if (!parsedTitles.Any(t => Parser.Parser.CleanArtistName(t) == searchedTitle))
             {
                 _logger.Debug("Album does not match searched album title, skipping.");
                 return Decision.Reject("Wrong album");

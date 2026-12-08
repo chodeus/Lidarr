@@ -189,6 +189,31 @@ namespace NzbDrone.Core.Test.ParserTests
             parseResult.Discography.Should().Be(discography);
         }
 
+        [TestCase("Benny Benassi & The Biz - Satisfaction (Netsky Remix) (2024) [Remix] [FLAC Lossless / WEB]", "Satisfaction", "(Netsky Remix)")]
+        [TestCase("MGMT - Kids (Soulwax Remix) [FLAC]", "Kids", "(Soulwax Remix)")]
+        [TestCase("The Weeknd - Out Of Time (Remix Bundle) (2022) [Remix] [FLAC 24bit Lossless / WEB]", "Out Of Time", "(Remix Bundle)")]
+        [TestCase("David Guetta - When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix) FLAC  16bit 44.1kHz", "When We Were Young", "(The Logical Song)|(Steve Aoki & KAAZE Remix)")]
+        [TestCase("Taylor Swift - Red (Taylor’s Version): She Wrote A Song About Me Chapter (2022) [album] [Explicit] [FLAC 24bit 96kHz] [WEB]", "Red", "")]
+        [TestCase("Artist Name - Album Title (Taylor’s Version) (Deluxe): From The Vault Chapter (2022) [FLAC]", "Album Title", "")]
+        [TestCase("Artist Name - Album Title (2001) [Album] [FLAC Lossless / WEB]", "Album Title", "")]
+        [TestCase("Bad Movie Cast - Bad: The Soundtrack (2024) [FLAC (M4A) Lossless] [WEB]", "Bad: The Soundtrack", "")]
+        [TestCase("Phil Collins - A Hot Night in Paris {Live; 2019 Remaster} (1999) [FLAC 24bit 96kHz] [WEB]", "A Hot Night in Paris {Live; 2019 Remaster", "")]
+        [TestCase("(Heavy Metal) Aria - Discography(46 CD) [1985 - 2015]", "Discography", "")]
+        public void should_read_the_bracketed_qualifiers_after_the_album_title(string postTitle, string title, string qualifiers)
+        {
+            var parseResult = Parser.Parser.ParseAlbumTitle(postTitle);
+            parseResult.AlbumTitle.Should().Be(title);
+            string.Join("|", parseResult.AlbumQualifiers).Should().Be(qualifiers);
+        }
+
+        [Test]
+        public void should_list_the_titles_with_qualifiers_longest_first()
+        {
+            var parseResult = Parser.Parser.ParseAlbumTitle("David Guetta - When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix) FLAC  16bit 44.1kHz");
+
+            parseResult.AlbumTitlesWithQualifiers().Should().Equal("When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix)", "When We Were Young (The Logical Song)");
+        }
+
         [TestCase("Black Sabbath - Black Sabbath FLAC")]
         [TestCase("Black Sabbath Black Sabbath FLAC")]
         [TestCase("BlaCk SabBaTh Black SabBatH FLAC")]

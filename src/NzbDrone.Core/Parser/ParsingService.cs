@@ -152,15 +152,10 @@ namespace NzbDrone.Core.Parser
 
             var releaseYear = parsedAlbumInfo.ReleaseYear;
 
-            if (searchCriteria != null)
-            {
-                albumInfo = FindAlbumInSearchCriteria(searchCriteria.Albums, albumTitle, releaseYear, parsedAlbumInfo.AlbumType);
-            }
-
-            if (albumInfo == null)
-            {
-                albumInfo = _albumService.FindByTitleAndYear(artist.ArtistMetadataId, parsedAlbumInfo.AlbumTitle, releaseYear);
-            }
+            // Longest title first, so a remix single named "Title (X Remix)" wins over the original "Title"
+            albumInfo = parsedAlbumInfo.AlbumTitlesWithQualifiers().Append(albumTitle)
+                .Select(title => FindAlbumByTitle(title, parsedAlbumInfo, artist, searchCriteria))
+                .FirstOrDefault(album => album != null);
 
             if (albumInfo == null)
             {
@@ -179,6 +174,13 @@ namespace NzbDrone.Core.Parser
             }
 
             return result;
+        }
+
+        private Album FindAlbumByTitle(string title, ParsedAlbumInfo parsedAlbumInfo, Artist artist, SearchCriteriaBase searchCriteria)
+        {
+            var album = searchCriteria == null ? null : FindAlbumInSearchCriteria(searchCriteria.Albums, title, parsedAlbumInfo.ReleaseYear, parsedAlbumInfo.AlbumType);
+
+            return album ?? _albumService.FindByTitleAndYear(artist.ArtistMetadataId, title, parsedAlbumInfo.ReleaseYear);
         }
 
         private Album FindAlbumInSearchCriteria(List<Album> albums, string albumTitle, int? releaseYear, string albumType)

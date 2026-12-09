@@ -163,7 +163,7 @@ namespace NzbDrone.Core.Test.ParserTests.ParsingServiceTests
         }
 
         [Test]
-        public void should_not_load_releases_of_the_mapped_album_or_of_an_album_of_a_refused_type()
+        public void should_not_read_releases_again_for_the_mapped_album_or_for_an_album_of_a_refused_type()
         {
             var searched = GivenAlbum(1, "Song Title", "Album", 2025);
             var storedSearched = GivenAlbum(1, "Song Title", "Album", 2025);

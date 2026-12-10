@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using FluentValidation.Results;
@@ -11,6 +13,9 @@ namespace NzbDrone.Core.Notifications.Pushcut
     public interface IPushcutProxy
     {
         void SendNotification(string title, string message, PushcutSettings settings);
+
+        // Default keeps implementations compiled against develop loading
+        void SendNotification(string title, string message, List<NotificationMetadataLink> links, PushcutSettings settings) => SendNotification(title, message, settings);
         ValidationFailure Test(PushcutSettings settings);
     }
 
@@ -27,6 +32,11 @@ namespace NzbDrone.Core.Notifications.Pushcut
 
         public void SendNotification(string title, string message, PushcutSettings settings)
         {
+            SendNotification(title, message, new List<NotificationMetadataLink>(), settings);
+        }
+
+        public void SendNotification(string title, string message, List<NotificationMetadataLink> links, PushcutSettings settings)
+        {
             var request = new HttpRequestBuilder("https://api.pushcut.io/v1/notifications/{notificationName}")
                 .SetSegment("notificationName", settings?.NotificationName)
                 .SetHeader("API-Key", settings?.ApiKey)
@@ -36,7 +46,10 @@ namespace NzbDrone.Core.Notifications.Pushcut
             {
                 Title = title,
                 Text = message,
-                IsTimeSensitive = settings?.TimeSensitive
+                IsTimeSensitive = settings?.TimeSensitive,
+
+                // Left out with no links, as develop sent it
+                Actions = links.Any() ? links.Select(l => new PushcutAction { Name = l.Label, Url = l.Link }).ToList() : null
             };
 
             request.Method = HttpMethod.Post;
@@ -60,7 +73,7 @@ namespace NzbDrone.Core.Notifications.Pushcut
             {
                 const string title = "Lidarr Test Title";
                 const string message = "Success! You have properly configured your Pushcut notification settings.";
-                SendNotification(title, message, settings);
+                SendNotification(title, message, new List<NotificationMetadataLink>(), settings);
             }
             catch (PushcutException pushcutException) when (pushcutException.InnerException is HttpException httpException)
             {

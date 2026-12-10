@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using FluentValidation.Results;
 using NLog;
 using NzbDrone.Core.MediaCover;
@@ -25,12 +26,12 @@ namespace NzbDrone.Core.Notifications.Gotify
 
         public override void OnGrab(GrabMessage grabMessage)
         {
-            SendNotification(ALBUM_GRABBED_TITLE, grabMessage.Message, grabMessage.Artist);
+            SendNotification(ALBUM_GRABBED_TITLE, grabMessage.Message, grabMessage.Artist, grabMessage.RemoteAlbum?.Albums);
         }
 
         public override void OnReleaseImport(AlbumDownloadMessage message)
         {
-            SendNotification(ALBUM_DOWNLOADED_TITLE, message.Message, message.Artist);
+            SendNotification(ALBUM_DOWNLOADED_TITLE, message.Message, message.Artist, message.Album == null ? null : new List<Album> { message.Album });
         }
 
         public override void OnArtistAdd(ArtistAddMessage message)
@@ -45,7 +46,7 @@ namespace NzbDrone.Core.Notifications.Gotify
 
         public override void OnAlbumDelete(AlbumDeleteMessage deleteMessage)
         {
-            SendNotification(ALBUM_DELETED_TITLE, deleteMessage.Message, deleteMessage.Album?.Artist);
+            SendNotification(ALBUM_DELETED_TITLE, deleteMessage.Message, deleteMessage.Album?.Artist, deleteMessage.Album == null ? null : new List<Album> { deleteMessage.Album });
         }
 
         public override void OnHealthIssue(HealthCheck.HealthCheck healthCheck)
@@ -65,7 +66,7 @@ namespace NzbDrone.Core.Notifications.Gotify
 
         public override void OnManualInteractionRequired(ManualInteractionRequiredMessage message)
         {
-            SendNotification(MANUAL_INTERACTION_REQUIRED_TITLE, message.Message, null);
+            SendNotification(MANUAL_INTERACTION_REQUIRED_TITLE, message.Message, message.Artist, message.Album?.Albums);
         }
 
         public override void OnImportFailure(AlbumDownloadMessage message)
@@ -100,9 +101,19 @@ namespace NzbDrone.Core.Notifications.Gotify
                 var payload = new GotifyMessage
                 {
                     Title = title,
-                    Message = sb.ToString(),
                     Priority = Settings.Priority
                 };
+
+                if (Settings.MetadataLinks.Any())
+                {
+                    isMarkdown = true;
+
+                    sb.AppendLine("");
+                    sb.AppendLine("[Lidarr.audio](https://lidarr.audio)");
+                    payload.SetClickUrl("https://lidarr.audio");
+                }
+
+                payload.Message = sb.ToString();
 
                 payload.SetContentType(isMarkdown);
 
@@ -117,34 +128,53 @@ namespace NzbDrone.Core.Notifications.Gotify
             return new ValidationResult(failures);
         }
 
-        private void SendNotification(string title, string message, Artist artist)
+        private void SendNotification(string title, string message, Artist artist, List<Album> albums = null)
         {
-            var isMarkdown = false;
+            var poster = Settings.IncludeArtistPoster && artist != null
+                ? artist.Metadata.Value.Images.FirstOrDefault(x => x.CoverType == MediaCoverTypes.Poster)?.RemoteUrl
+                : null;
+            var links = NotificationMetadataLinkGenerator.GenerateLinks(artist, albums, Settings.MetadataLinks);
+            var isMarkdown = poster != null || links.Any();
             var sb = new StringBuilder();
 
-            sb.AppendLine(message);
+            // Names are plain text, so markdown would render "M*A*S*H" in italics or a title shaped like a link as a link
+            sb.AppendLine(isMarkdown ? EscapeMarkdown(message) : message);
 
-            if (Settings.IncludeArtistPoster && artist != null)
+            if (poster != null)
             {
-                var poster = artist.Metadata.Value.Images.FirstOrDefault(x => x.CoverType == MediaCoverTypes.Poster)?.RemoteUrl;
-
-                if (poster != null)
-                {
-                    isMarkdown = true;
-                    sb.AppendLine($"\r![]({poster})");
-                }
+                sb.AppendLine($"\r![]({poster})");
             }
 
             var payload = new GotifyMessage
             {
                 Title = title,
-                Message = sb.ToString(),
                 Priority = Settings.Priority
             };
 
+            if (links.Any())
+            {
+                foreach (var link in links)
+                {
+                    // A blank line before each, or markdown runs the links together on one line
+                    sb.AppendLine("");
+                    sb.AppendLine($"[{link.Label}]({link.Link})");
+
+                    if ((int?)link.Type == Settings.PreferredMetadataLink)
+                    {
+                        payload.SetClickUrl(link.Link);
+                    }
+                }
+            }
+
+            payload.Message = sb.ToString();
             payload.SetContentType(isMarkdown);
 
             _proxy.SendNotification(payload, Settings);
+        }
+
+        private static string EscapeMarkdown(string text)
+        {
+            return Regex.Replace(text, @"[\\`*_\[\]()#!<>]", @"\$0");
         }
     }
 }

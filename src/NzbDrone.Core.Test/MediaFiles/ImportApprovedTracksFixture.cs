@@ -10,6 +10,8 @@ using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
+using NzbDrone.Core.Extras;
+using NzbDrone.Core.Extras.Files;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.Events;
 using NzbDrone.Core.MediaFiles.TrackImport;
@@ -159,6 +161,35 @@ namespace NzbDrone.Core.Test.MediaFiles
                 .Verify(v => v.PublishEvent(It.IsAny<TrackImportedEvent>()), Times.Once());
         }
 
+        // An extras service built against develop throws from ImportTrack, which ImportTrackExtras calls before the save
+        [Test]
+        public void should_still_import_a_track_whose_extras_step_throws_before_the_save()
+        {
+            Mocker.GetMock<IExtraService>()
+                  .Setup(s => s.ImportTrackExtras(It.IsAny<LocalTrack>(), It.IsAny<TrackFile>(), It.IsAny<bool>()))
+                  .Throws(new IOException("disk full"));
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            results.Should().ContainSingle().Which.Result.Should().Be(ImportResultType.Imported);
+            Mocker.GetMock<IEventAggregator>().Verify(v => v.PublishEvent(It.IsAny<TrackImportedEvent>()), Times.Once());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_still_import_a_track_whose_extra_files_fail()
+        {
+            Mocker.GetMock<IExtraService>()
+                  .Setup(s => s.LinkTrackExtras(It.IsAny<IEnumerable<ExtraFile>>(), It.IsAny<TrackFile>()))
+                  .Throws(new IOException("disk full"));
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            results.Should().ContainSingle(r => r.Result == ImportResultType.Imported);
+            Mocker.GetMock<IEventAggregator>().Verify(v => v.PublishEvent(It.IsAny<TrackImportedEvent>()), Times.Once());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
         [Test]
         public void should_not_move_existing_files()
         {
@@ -257,6 +288,65 @@ namespace NzbDrone.Core.Test.MediaFiles
             Mocker.GetMock<IMediaFileService>()
                 .Setup(s => s.GetFileWithPath(trackFile.Path))
                 .Returns(trackFile);
+        }
+
+        [Test]
+        public void should_leave_the_extras_of_a_row_that_could_not_be_deleted()
+        {
+            var localTrack = GivenExistingFile();
+            GivenLinkedFile(localTrack, localTrack.Size + 1, localTrack.Tracks.ToList());
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.Delete(It.IsAny<TrackFile>(), DeleteMediaFileReason.ManualOverride))
+                  .Throws(new InvalidOperationException("database is locked"));
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false);
+
+            results.Should().ContainSingle(r => r.Result == ImportResultType.Skipped);
+            Mocker.GetMock<IExtraService>().Verify(v => v.RelinkTrackFile(It.IsAny<int>(), It.IsAny<TrackFile>()), Times.Never());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_put_back_the_previous_row_once_the_new_row_on_its_path_is_gone()
+        {
+            var localTrack = GivenExistingFile();
+            GivenLinkedFile(localTrack, localTrack.Size + 1, localTrack.Tracks.ToList());
+            var calls = new List<string>();
+            Mocker.GetMock<ITrackService>()
+                  .Setup(s => s.SetFileIds(It.IsAny<List<Track>>()))
+                  .Throws(new InvalidOperationException("database is locked"));
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.AddMany(It.IsAny<List<TrackFile>>()))
+                  .Callback<List<TrackFile>>(files => files.ForEach(f => f.Id = 8));
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.DeleteMany(It.IsAny<List<TrackFile>>(), DeleteMediaFileReason.ManualOverride))
+                  .Callback(() => calls.Add("new row deleted"));
+            Mocker.GetMock<IReplaceTrackFiles>()
+                  .Setup(s => s.PutBack(It.Is<TrackFile>(f => f.Id == 7)))
+                  .Callback(() => calls.Add("previous row put back"))
+                  .Returns(new TrackFile { Id = 9 });
+
+            Assert.Throws<InvalidOperationException>(() => Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false));
+
+            calls.Should().Equal("new row deleted", "previous row put back");
+        }
+
+        [Test]
+        public void should_leave_the_extras_unlinked_when_the_previous_row_cannot_be_put_back()
+        {
+            var localTrack = GivenExistingFile();
+            GivenLinkedFile(localTrack, localTrack.Size + 1, localTrack.Tracks.ToList());
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.AddMany(It.IsAny<List<TrackFile>>()))
+                  .Throws(new InvalidOperationException("database is locked"));
+            Mocker.GetMock<IReplaceTrackFiles>()
+                  .Setup(s => s.PutBack(It.IsAny<TrackFile>()))
+                  .Throws(new InvalidOperationException("database is locked"));
+
+            Assert.Throws<InvalidOperationException>(() => Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false));
+
+            Mocker.GetMock<IExtraService>().Verify(v => v.RelinkTrackFile(7, It.Is<TrackFile>(f => f.Id == 0 && f.AlbumId == localTrack.Album.Id)), Times.Once());
+            ExceptionVerification.ExpectedErrors(1);
         }
 
         [Test]

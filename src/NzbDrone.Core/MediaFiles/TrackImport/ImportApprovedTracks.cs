@@ -9,6 +9,7 @@ using NzbDrone.Common.Instrumentation.Extensions;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Extras;
+using NzbDrone.Core.Extras.Files;
 using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles.Events;
 using NzbDrone.Core.Messaging.Commands;
@@ -183,6 +184,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             var filesToAdd = new List<TrackFile>(qualifiedImports.Count);
             var albumReleasesDict = new Dictionary<int, List<AlbumRelease>>(albumDecisions.Count);
             var trackImportedEvents = new List<TrackImportedEvent>(qualifiedImports.Count);
+            var extrasToImport = new List<(LocalTrack LocalTrack, TrackFile TrackFile, bool CopyOnly, List<ExtraFile> Extras)>(qualifiedImports.Count);
+            var reimported = new List<(TrackFile PreviousFile, TrackFile TrackFile)>();
 
             foreach (var importDecision in qualifiedImports.OrderBy(e => e.Item.Tracks.Select(track => track.AbsoluteTrackNumber).MinOrDefault())
                                                            .ThenByDescending(e => e.Item.Size))
@@ -292,6 +295,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                         if (previousFile != null)
                         {
                             _mediaFileService.Delete(previousFile, DeleteMediaFileReason.ManualOverride);
+                            reimported.Add((previousFile, trackFile));
                         }
 
                         try
@@ -313,7 +317,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
                     if (!localTrack.ExistingFile)
                     {
-                        _extraService.ImportTrack(localTrack, trackFile, copyOnly);
+                        extrasToImport.Add((localTrack, trackFile, copyOnly, ImportTrackExtras(localTrack, trackFile, copyOnly)));
                     }
 
                     allImportedTrackFiles.Add(trackFile);
@@ -370,7 +374,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             {
                 // Rows saved before the failure never linked; they go, and any that can't still count as this album's own
                 DeleteUnlinkedRows(filesToAdd);
+
+                // The extras written before the save go too, or a replaced album's put-back rows would share their paths
+                _extraService.DiscardTrackExtras(extrasToImport.SelectMany(e => e.Extras ?? new List<ExtraFile>()));
                 replacements.ForEach(_trackFileReplacer.Restore);
+                PutBackPreviousRows(reimported.Select(r => r.PreviousFile));
                 throw;
             }
 
@@ -379,6 +387,24 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             foreach (var (album, release) in releaseSwitches)
             {
                 FinishAlbum(album, release, replacements.SingleOrDefault(r => r.Album.Id == album.Id), importResults, filesToAdd);
+            }
+
+            foreach (var (previousFile, trackFile) in reimported)
+            {
+                RelinkExtras(previousFile.Id, trackFile);
+            }
+
+            // The rows written before AddMany take their track file's id now
+            foreach (var (localTrack, trackFile, _, extras) in extrasToImport)
+            {
+                try
+                {
+                    _extraService.LinkTrackExtras(extras, trackFile);
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't link the extra files of " + localTrack);
+                }
             }
 
             if (replaceExisting)
@@ -432,6 +458,20 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             }
 
             return importResults;
+        }
+
+        // Where develop runs it, before the save, so a consumer's change to the file is saved. Its own try: the track has its result already
+        private List<ExtraFile> ImportTrackExtras(LocalTrack localTrack, TrackFile trackFile, bool copyOnly)
+        {
+            try
+            {
+                return _extraService.ImportTrackExtras(localTrack, trackFile, copyOnly);
+            }
+            catch (Exception e)
+            {
+                _logger.Warn(e, "Couldn't import extra files for " + localTrack);
+                return new List<ExtraFile>();
+            }
         }
 
         private Artist EnsureArtistAdded(List<ImportDecision<LocalTrack>> decisions, List<Artist> addedArtists)
@@ -737,6 +777,37 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             {
                 // Logged, not thrown: the album has imported
                 _logger.Error(e, "Couldn't recycle the replaced files of {0}; they are in {1}", album, string.Join(", ", replacement.BackupFolders(_diskProvider)));
+            }
+        }
+
+        // After DeleteUnlinkedRows, which frees the paths and the ids a rolled-back AddMany handed out
+        private void PutBackPreviousRows(IEnumerable<TrackFile> previousFiles)
+        {
+            foreach (var previousFile in previousFiles)
+            {
+                try
+                {
+                    RelinkExtras(previousFile.Id, _trackFileReplacer.PutBack(previousFile));
+                }
+                catch (Exception e)
+                {
+                    _logger.Error(e, "Couldn't put back the row of {0}; a rescan imports it again", previousFile.Path);
+
+                    // Unlinked, its extras wait for housekeeping to link them by name to the row the rescan gives the file
+                    RelinkExtras(previousFile.Id, new TrackFile { AlbumId = previousFile.AlbumId });
+                }
+            }
+        }
+
+        private void RelinkExtras(int previousTrackFileId, TrackFile trackFile)
+        {
+            try
+            {
+                _extraService.RelinkTrackFile(previousTrackFileId, trackFile);
+            }
+            catch (Exception e)
+            {
+                _logger.Warn(e, "Couldn't move the extra files of {0} to its new row", trackFile);
             }
         }
 

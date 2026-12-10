@@ -113,6 +113,10 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("ADELE 25 CD FLAC 2015 PERFECT", null, 0)]
         [TestCase("", "Flac Audio", 1057)]
         [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (fLaC)", 1057)]
+        [TestCase("Linkin Park - Studio Collection 2000-2012 (2013) [WEB FLAC16-44.1]", null, 0)]
+        [TestCase("Linkin Park - Studio Collection 2000-2012 (2013) [WEB FLAC16bit]", null, 0)]
+        [TestCase("Linkin Park - Studio Collection 2000-2012 (2013) [WEB FLAC16-bit]", null, 0)]
+        [TestCase("Kid_Cudi-Entergalactic-WEBFLAC16-2022-NACHOS", null, 0)]
         public void should_parse_flac_quality(string title, string desc, int bitrate)
         {
             ParseAndVerifyQuality(title, desc, bitrate, Quality.FLAC);
@@ -153,9 +157,19 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Chuck Berry Discography ALAC", null, 0)]
         [TestCase("A$AP Rocky - LONG LIVE A$AP Deluxe asap[ALAC]", null, 0)]
         [TestCase("", "MPEG-4 Audio (alac)", 0)]
+        [TestCase("Linkin Park - Studio Collection 2000-2012 (2013) [WEB ALAC16-44.1]", null, 0)]
+        [TestCase("Linkin Park - Studio Collection 2000-2012 (2013) [WEB ALAC16bit]", null, 0)]
         public void should_parse_alac_quality(string title, string desc, int bitrate)
         {
             ParseAndVerifyQuality(title, desc, bitrate, Quality.ALAC);
+        }
+
+        [TestCase("Linkin Park - Studio Collection 2000-2012 (2013) [ALAC 24bit]", null, 0, 0)]
+        [TestCase("Linkin Park - Studio Collection 2000-2012 (2013) [WEB ALAC24-44.1]", null, 0, 0)]
+        [TestCase("Linkin Park - Studio Collection 2000-2012 (2013) [WEB ALAC24bit]", null, 0, 0)]
+        public void should_parse_alac_24bit_quality(string title, string desc, int bitrate, int sampleSize)
+        {
+            ParseAndVerifyQuality(title, desc, bitrate, Quality.ALAC_24, sampleSize);
         }
 
         [TestCase("Stevie Ray Vaughan Discography (1981-1987) [APE]", null, 0)]

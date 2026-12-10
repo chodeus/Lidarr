@@ -601,16 +601,13 @@ namespace NzbDrone.Core.Test.MediaFiles
         }
 
         [Test]
-        public void should_take_indexer_flags_from_the_latest_grab()
+        public void should_save_the_flags_the_track_carries_not_the_grabs()
         {
             var downloadClientItem = Builder<DownloadClientItem>.CreateNew().With(x => x.DownloadClientInfo = _clientInfo).Build();
             Mocker.GetMock<IHistoryService>()
                 .Setup(s => s.Find(downloadClientItem.DownloadId, EntityHistoryEventType.Grabbed))
-                .Returns(new List<EntityHistory>
-                {
-                    new EntityHistory { EventType = EntityHistoryEventType.Grabbed, Date = DateTime.UtcNow.AddDays(-2), Data = new Dictionary<string, string> { { "indexerFlags", "Freeleech" } } },
-                    new EntityHistory { EventType = EntityHistoryEventType.Grabbed, Date = DateTime.UtcNow.AddDays(-1), Data = new Dictionary<string, string> { { "indexerFlags", "Halfleech" } } }
-                });
+                .Returns(new List<EntityHistory> { new EntityHistory { EventType = EntityHistoryEventType.Grabbed, Date = DateTime.UtcNow, Data = new Dictionary<string, string> { { "indexerFlags", "Freeleech" } } } });
+            _approvedDecisions.First().Item.IndexerFlags = IndexerFlags.Halfleech;
 
             Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true, downloadClientItem);
 

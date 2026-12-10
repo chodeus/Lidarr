@@ -10,11 +10,13 @@ using NzbDrone.Common;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Disk;
 using NzbDrone.Core.CustomFormats;
+using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Download.TrackedDownloads;
 using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.TrackImport;
+using NzbDrone.Core.MediaFiles.TrackImport.Aggregation;
 using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.MediaFiles.TrackImport.Manual;
 using NzbDrone.Core.Messaging.Events;
@@ -57,7 +59,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
 
             Mocker.GetMock<ITrackedDownloadService>()
                   .Setup(s => s.Find("dl-1"))
-                  .Returns(new TrackedDownload { DownloadItem = new DownloadClientItem { DownloadId = "dl-1" } });
+                  .Returns(new TrackedDownload { DownloadItem = new DownloadClientItem { DownloadId = "dl-1", Title = "Artist - Album" } });
 
             Mocker.GetMock<IHistoryService>()
                   .Setup(s => s.Find("dl-1", EntityHistoryEventType.Grabbed))
@@ -111,6 +113,37 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
             Mocker.SetConstant<IBuildFileNames>(Mocker.Resolve<FileNameBuilder>());
             Mocker.SetConstant<ILocalTrackCustomFormatCalculationService>(Mocker.Resolve<LocalTrackCustomFormatCalculationService>());
+        }
+
+        // The real decision maker, detecting MP3-320 and identifying every file as the given release (and track); a test that scores calls GivenRealScoring first
+        private void GivenRealDecisions(AlbumRelease release, Track track = null, params IImportDecisionEngineSpecification<LocalTrack>[] trackSpecifications)
+        {
+            Mocker.GetMock<IAugmentingService>()
+                  .Setup(s => s.Augment(It.IsAny<LocalTrack>(), It.IsAny<bool>()))
+                  .Callback<LocalTrack, bool>((localTrack, otherFiles) => localTrack.Quality = new QualityModel(Quality.MP3_320));
+
+            Mocker.GetMock<IIdentificationService>()
+                  .Setup(s => s.Identify(It.IsAny<List<LocalTrack>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerConfig>()))
+                  .Returns((List<LocalTrack> tracks, IdentificationOverrides idOverrides, ImportDecisionMakerConfig config) =>
+                  {
+                      var mapping = new TrackMapping();
+                      if (track != null)
+                      {
+                          tracks.ForEach(x => mapping.Mapping.Add(x, Tuple.Create(track, new Distance())));
+                      }
+
+                      var identified = new LocalAlbumRelease(tracks) { AlbumRelease = release, ExistingTracks = new List<LocalTrack>(), TrackMapping = mapping };
+                      identified.PopulateMatch();
+                      return new List<LocalAlbumRelease> { identified };
+                  });
+
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.FilterUnchangedFiles(It.IsAny<List<IFileInfo>>(), It.IsAny<FilterFilesType>()))
+                  .Returns((List<IFileInfo> files, FilterFilesType filter) => files);
+
+            Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalTrack>>>(trackSpecifications);
+            Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>>>(new List<IImportDecisionEngineSpecification<LocalAlbumRelease>>());
+            Mocker.SetConstant<IMakeImportDecision>(Mocker.Resolve<ImportDecisionMaker>());
         }
 
         [Test]
@@ -210,15 +243,9 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
                       new CustomFormat("Freeleech", new IndexerFlagSpecification { Value = (int)IndexerFlags.Freeleech }) { Id = 3 }
                   });
 
-            var artist = new Artist { Id = 1, Name = "Artist" };
-            var album = new Album { Id = 1 };
-
-            Mocker.GetMock<IMakeImportDecision>()
-                  .Setup(s => s.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerInfo>(), It.IsAny<ImportDecisionMakerConfig>()))
-                  .Returns(new List<ImportDecision<LocalTrack>>
-                  {
-                      new ImportDecision<LocalTrack>(new LocalTrack { Path = _downloadedPath, Artist = artist, Album = album, Tracks = new List<Track>(), SceneName = GrabTitle, ReleaseGroup = "OTHER" })
-                  });
+            var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
+            var album = new Album { Id = 1, Artist = artist };
+            GivenRealDecisions(new AlbumRelease { Album = album });
 
             var result = Subject.UpdateItems(new List<ManualImportItem>
             {
@@ -243,27 +270,12 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
             var release = new AlbumRelease { Album = new Album { Id = 1, Artist = artist } };
 
-            Mocker.GetMock<IIdentificationService>()
-                  .Setup(s => s.Identify(It.IsAny<List<LocalTrack>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerConfig>()))
-                  .Returns((List<LocalTrack> tracks, IdentificationOverrides idOverrides, ImportDecisionMakerConfig config) =>
-                  {
-                      var identified = new LocalAlbumRelease(tracks) { AlbumRelease = release, ExistingTracks = new List<LocalTrack>(), TrackMapping = new TrackMapping() };
-                      identified.PopulateMatch();
-                      return new List<LocalAlbumRelease> { identified };
-                  });
-
-            Mocker.GetMock<IMediaFileService>()
-                  .Setup(s => s.FilterUnchangedFiles(It.IsAny<List<IFileInfo>>(), It.IsAny<FilterFilesType>()))
-                  .Returns((List<IFileInfo> files, FilterFilesType filter) => files);
+            GivenRealDecisions(release);
             Mocker.GetMock<IMediaFileService>()
                   .Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
                   .Returns((List<string> paths) => paths.Where(x => x == _libraryPath)
                                                         .Select(x => new TrackFile { Path = x, SceneName = "Artist - Album (2019) [FLAC] [WEB]", IndexerFlags = IndexerFlags.Freeleech })
                                                         .ToLookup(x => x.Path, PathEqualityComparer.Instance));
-
-            Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalTrack>>>(new List<IImportDecisionEngineSpecification<LocalTrack>>());
-            Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>>>(new List<IImportDecisionEngineSpecification<LocalAlbumRelease>>());
-            Mocker.SetConstant<IMakeImportDecision>(Mocker.Resolve<ImportDecisionMaker>());
 
             var result = Subject.GetMediaFiles(_libraryPath, null, null, FilterFilesType.None, false);
 
@@ -280,17 +292,11 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
                   .Setup(s => s.All())
                   .Returns(new List<CustomFormat> { new CustomFormat("Renamed", new ReleaseTitleSpecification { Value = @"^Artist - Renamed Title \[MP3-320\]\.flac$" }) { Id = 1 } });
 
-            var artist = new Artist { Id = 1, Name = "Artist" };
-            var album = new Album { Id = 1, Title = "Album" };
-            var release = new AlbumRelease { Media = new List<Medium> { new Medium { Number = 1 } } };
+            var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
+            var album = new Album { Id = 1, Title = "Album", Artist = artist };
+            var release = new AlbumRelease { Album = album, Media = new List<Medium> { new Medium { Number = 1 } } };
             var track = new Track { Title = "Renamed Title", AbsoluteTrackNumber = 1, MediumNumber = 1 };
-
-            Mocker.GetMock<IMakeImportDecision>()
-                  .Setup(s => s.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerInfo>(), It.IsAny<ImportDecisionMakerConfig>()))
-                  .Returns(new List<ImportDecision<LocalTrack>>
-                  {
-                      new ImportDecision<LocalTrack>(new LocalTrack { Path = _downloadedPath, Artist = artist, Album = album, Release = release, Tracks = new List<Track> { track }, Quality = new QualityModel(Quality.FLAC) })
-                  });
+            GivenRealDecisions(release, track);
 
             var result = Subject.UpdateItems(new List<ManualImportItem>
             {
@@ -298,6 +304,109 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             });
 
             result.Should().ContainSingle().Which.CustomFormats.Select(f => f.Name).Should().Equal("Renamed");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void should_decide_an_edited_row_with_its_own_quality(bool flac)
+        {
+            var flacOnly = new Mock<IImportDecisionEngineSpecification<LocalTrack>>();
+            flacOnly.Setup(s => s.IsSatisfiedBy(It.IsAny<LocalTrack>(), It.IsAny<DownloadClientItem>()))
+                    .Returns((LocalTrack localTrack, DownloadClientItem item) => localTrack.Quality?.Quality == Quality.FLAC ? Decision.Accept() : Decision.Reject("Not an upgrade for existing track file(s)"));
+
+            var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
+            var album = new Album { Id = 1, Artist = artist };
+            GivenRealDecisions(new AlbumRelease { Album = album }, new Track { Title = "Track" }, flacOnly.Object);
+
+            var result = Subject.UpdateItems(new List<ManualImportItem>
+            {
+                new ManualImportItem { Path = _downloadedPath, Artist = artist, Album = album, Quality = new QualityModel(flac ? Quality.FLAC : Quality.MP3_320) }
+            });
+
+            var row = result.Should().ContainSingle().Subject;
+            row.Quality.Quality.Should().Be(flac ? Quality.FLAC : Quality.MP3_320);
+            row.Rejections.Select(r => r.Reason).Should().Equal(flac ? Array.Empty<string>() : new[] { "Not an upgrade for existing track file(s)" });
+        }
+
+        [TestCase(false, null, "DETECTED")]
+        [TestCase(true, "", "DETECTED")]
+        [TestCase(true, "GRP", "GRP")]
+        public void should_keep_the_detected_quality_and_release_group_a_row_leaves_unset(bool unknownQuality, string releaseGroup, string expectedGroup)
+        {
+            var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
+            var album = new Album { Id = 1, Artist = artist };
+            GivenRealDecisions(new AlbumRelease { Album = album }, new Track { Title = "Track" });
+
+            Mocker.GetMock<IAugmentingService>()
+                  .Setup(s => s.Augment(It.IsAny<LocalTrack>(), It.IsAny<bool>()))
+                  .Callback<LocalTrack, bool>((localTrack, otherFiles) =>
+                  {
+                      localTrack.Quality = new QualityModel(Quality.MP3_320);
+                      localTrack.ReleaseGroup = "DETECTED";
+                  });
+
+            var result = Subject.UpdateItems(new List<ManualImportItem>
+            {
+                new ManualImportItem { Path = _downloadedPath, Artist = artist, Album = album, Quality = unknownQuality ? new QualityModel(Quality.Unknown) : null, ReleaseGroup = releaseGroup }
+            });
+
+            var row = result.Should().ContainSingle().Subject;
+            row.Quality.Quality.Should().Be(Quality.MP3_320);
+            row.ReleaseGroup.Should().Be(expectedGroup);
+        }
+
+        [Test]
+        public void should_keep_the_edits_of_a_row_whose_file_cannot_be_read()
+        {
+            var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
+            var album = new Album { Id = 1, Artist = artist };
+            GivenRealDecisions(new AlbumRelease { Album = album }, new Track { Title = "Track" });
+
+            Mocker.GetMock<IAugmentingService>()
+                  .Setup(s => s.Augment(It.IsAny<LocalTrack>(), It.IsAny<bool>()))
+                  .Throws(new AugmentingFailedException("Unable to parse file"));
+
+            var result = Subject.UpdateItems(new List<ManualImportItem>
+            {
+                new ManualImportItem { Path = _downloadedPath, Artist = artist, Album = album, Quality = new QualityModel(Quality.FLAC), ReleaseGroup = "GRP" }
+            });
+
+            var row = result.Should().ContainSingle().Subject;
+            row.Rejections.Select(r => r.Reason).Should().Equal("Unable to parse file");
+            row.Quality.Quality.Should().Be(Quality.FLAC);
+            row.ReleaseGroup.Should().Be("GRP");
+        }
+
+        [Test]
+        public void should_leave_a_joined_library_file_with_no_row_as_it_was_found()
+        {
+            var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
+            var album = new Album { Id = 1, Artist = artist };
+            var release = new AlbumRelease { Album = album };
+            GivenRealDecisions(release, new Track { Title = "Track" });
+
+            Mocker.GetMock<IIdentificationService>()
+                  .Setup(s => s.Identify(It.IsAny<List<LocalTrack>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerConfig>()))
+                  .Returns((List<LocalTrack> tracks, IdentificationOverrides idOverrides, ImportDecisionMakerConfig config) =>
+                  {
+                      var joined = new LocalTrack { Path = _libraryPath, Quality = new QualityModel(Quality.FLAC), ReleaseGroup = "LIB", Tracks = new List<Track>() };
+                      var identified = new LocalAlbumRelease(tracks) { AlbumRelease = release, ExistingTracks = new List<LocalTrack> { joined }, TrackMapping = new TrackMapping() };
+                      identified.PopulateMatch();
+                      return new List<LocalAlbumRelease> { identified };
+                  });
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
+                  .Returns((List<string> paths) => new List<TrackFile>().ToLookup(x => x.Path, PathEqualityComparer.Instance));
+
+            var result = Subject.UpdateItems(new List<ManualImportItem>
+            {
+                new ManualImportItem { Path = _downloadedPath, Artist = artist, Album = album, Quality = new QualityModel(Quality.MP3_320), ReleaseGroup = "GRP", IndexerFlags = (int)IndexerFlags.Freeleech }
+            });
+
+            var joinedRow = result.Should().ContainSingle(x => x.Path == _libraryPath).Subject;
+            joinedRow.Quality.Quality.Should().Be(Quality.FLAC);
+            joinedRow.ReleaseGroup.Should().Be("LIB");
+            joinedRow.IndexerFlags.Should().Be(0);
         }
 
         [Test]
@@ -326,13 +435,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             Mocker.GetMock<ICustomFormatService>()
                   .Setup(s => s.All())
                   .Returns(new List<CustomFormat> { new CustomFormat("WEB", new ReleaseTitleSpecification { Value = @"\bWEB\b" }) { Id = 1 } });
-
-            Mocker.GetMock<IMakeImportDecision>()
-                  .Setup(s => s.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerInfo>(), It.IsAny<ImportDecisionMakerConfig>()))
-                  .Returns(new List<ImportDecision<LocalTrack>>
-                  {
-                      new ImportDecision<LocalTrack>(new LocalTrack { Path = _downloadedPath, Tracks = new List<Track>(), SceneName = GrabTitle })
-                  });
+            GivenRealDecisions(null);
 
             var result = Subject.UpdateItems(new List<ManualImportItem>
             {

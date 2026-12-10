@@ -1,11 +1,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using NLog;
-using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.DecisionEngine.Specifications;
 using NzbDrone.Core.Download;
-using NzbDrone.Core.History;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Parser.Model;
 
@@ -14,21 +12,17 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
     public class MoreTracksSpecification : IImportDecisionEngineSpecification<LocalAlbumRelease>
     {
         private readonly UpgradeDiskSpecification _upgradeDiskSpecification;
-        private readonly ICustomFormatCalculationService _formatService;
-        private readonly IHistoryService _historyService;
         private readonly Logger _logger;
 
-        // Develop's constructor, kept for plugins built against it; without the services a smaller release is rejected, as in develop
+        // Develop's constructor, kept for plugins built against it; without the upgrade test a smaller release is rejected, as in develop
         public MoreTracksSpecification(Logger logger)
-            : this(null, null, null, logger)
+            : this(null, logger)
         {
         }
 
-        public MoreTracksSpecification(UpgradeDiskSpecification upgradeDiskSpecification, ICustomFormatCalculationService formatService, IHistoryService historyService, Logger logger)
+        public MoreTracksSpecification(UpgradeDiskSpecification upgradeDiskSpecification, Logger logger)
         {
             _upgradeDiskSpecification = upgradeDiskSpecification;
-            _formatService = formatService;
-            _historyService = historyService;
             _logger = logger;
         }
 
@@ -40,7 +34,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
             if (item.AlbumRelease.Id != existingRelease.Id &&
                 item.TrackCount < existingTrackCount)
             {
-                if (IsAllowedSmallerReleaseUpgrade(item, existingTracks, downloadClientItem))
+                if (IsAllowedSmallerReleaseUpgrade(item, existingTracks))
                 {
                     _logger.Debug($"This release has fewer tracks ({item.TrackCount}) than existing {existingRelease} ({existingTrackCount}) but is an upgrade. Accepting {item}");
                     return Decision.Accept();
@@ -54,8 +48,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
             return Decision.Accept();
         }
 
-        // UpgradeDiskSpecification's per-file test, passed by every new file, so a release grabbed as an upgrade can import
-        private bool IsAllowedSmallerReleaseUpgrade(LocalAlbumRelease item, List<Track> existingTracks, DownloadClientItem downloadClientItem)
+        // UpgradeDiskSpecification's per-file test, passed by every new file with the formats it will have on disk
+        private bool IsAllowedSmallerReleaseUpgrade(LocalAlbumRelease item, List<Track> existingTracks)
         {
             // Library files joined in by a rescan are the existing files, not an upgrade to them.
             var existingPaths = item.ExistingTracks?.Select(x => x.Path).ToHashSet() ?? new HashSet<string>();
@@ -69,20 +63,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Specifications
                 return false;
             }
 
-            var grabFormats = GrabFormats(artist, downloadClientItem);
-            var incomingFormats = grabFormats != null ? incoming.Select(_ => grabFormats).ToList() : _formatService.ParseCustomFormats(incoming);
-
-            return incoming.Zip(incomingFormats, (track, formats) => (track.Quality, Formats: formats))
-                           .DistinctBy(x => (x.Quality, profile.CalculateCustomFormatScore(x.Formats)))
-                           .All(x => _upgradeDiskSpecification.IsUpgrade(artist, existingFiles, x.Quality, x.Formats));
-        }
-
-        // The grab's formats, re-read from its history entry; null without a grab, so each new file is scored by its name
-        private List<CustomFormat> GrabFormats(Artist artist, DownloadClientItem downloadClientItem)
-        {
-            var grab = _historyService.MostRecentGrab(downloadClientItem?.DownloadId);
-
-            return grab == null ? null : _formatService.ParseCustomFormat(grab, artist);
+            // Each file's formats as the import scored them (LocalTrackCustomFormatCalculationService)
+            return incoming.DistinctBy(x => (x.Quality, profile.CalculateCustomFormatScore(x.CustomFormats)))
+                           .All(x => _upgradeDiskSpecification.IsUpgrade(artist, existingFiles, x.Quality, x.CustomFormats));
         }
     }
 }

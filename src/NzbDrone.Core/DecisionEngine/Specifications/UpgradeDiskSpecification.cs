@@ -9,7 +9,6 @@ using NzbDrone.Core.IndexerSearch.Definitions;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Parser.Model;
-using NzbDrone.Core.Profiles.Qualities;
 using NzbDrone.Core.Qualities;
 
 namespace NzbDrone.Core.DecisionEngine.Specifications
@@ -58,7 +57,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
                 }
 
                 var currentQualities = trackFiles.Select(c => c.Quality).Distinct().ToList();
-                var currentFiles = ScoreFilesOnDisk(qualityProfile, subject.Artist, trackFiles);
+                var currentFiles = _formatService.ParseAlbumQualities(trackFiles, subject.Artist);
 
                 _logger.Debug("Comparing file quality with report. Existing files contain {0}", currentQualities.ConcatToString());
 
@@ -103,14 +102,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
         {
             var qualityProfile = artist.QualityProfile.Value;
 
-            return _upgradableSpecification.GetUpgradeRejectReason(qualityProfile, ScoreFilesOnDisk(qualityProfile, artist, trackFiles), newQuality, newCustomFormats) == UpgradeableRejectReason.None;
-        }
-
-        private List<(QualityModel Quality, List<CustomFormat> CustomFormats)> ScoreFilesOnDisk(QualityProfile qualityProfile, Artist artist, List<TrackFile> trackFiles)
-        {
-            return trackFiles.Zip(_formatService.ParseCustomFormats(trackFiles, artist), (f, customFormats) => (f.Quality, CustomFormats: customFormats))
-                             .DistinctBy(f => (f.Quality, qualityProfile.CalculateCustomFormatScore(f.CustomFormats)))
-                             .ToList();
+            return _upgradableSpecification.GetUpgradeRejectReason(qualityProfile, _formatService.ParseAlbumQualities(trackFiles, artist), newQuality, newCustomFormats) == UpgradeableRejectReason.None;
         }
     }
 }

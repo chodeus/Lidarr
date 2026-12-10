@@ -59,13 +59,12 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
 
                     _logger.Debug("Comparing file quality with report. Existing files contain {0}", currentQualities.ConcatToString());
 
-                    var upgradeAllowed = trackFiles.Zip(_formatService.ParseCustomFormats(trackFiles, subject.Artist), (f, customFormats) => (f.Quality, CustomFormats: customFormats))
-                                                   .DistinctBy(f => (f.Quality, qualityProfile.CalculateCustomFormatScore(f.CustomFormats)))
-                                                   .All(f => _upgradableSpecification.IsUpgradeAllowed(qualityProfile,
-                                                                                                       new List<QualityModel> { f.Quality },
-                                                                                                       f.CustomFormats,
-                                                                                                       subject.ParsedAlbumInfo.Quality,
-                                                                                                       subject.CustomFormats));
+                    var upgradeAllowed = _formatService.ParseAlbumQualities(trackFiles, subject.Artist)
+                                                       .All(f => _upgradableSpecification.IsUpgradeAllowed(qualityProfile,
+                                                                                                           new List<QualityModel> { f.Quality },
+                                                                                                           f.CustomFormats,
+                                                                                                           subject.ParsedAlbumInfo.Quality,
+                                                                                                           subject.CustomFormats));
 
                     if (!upgradeAllowed)
                     {

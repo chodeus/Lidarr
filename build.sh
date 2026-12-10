@@ -50,7 +50,7 @@ if [[ ${1} == "source" ]]; then
     git clone --quiet --filter=blob:none --no-checkout "https://github.com/${lidarr_repo}.git" _src
     git -C _src fetch --quiet "https://github.com/${pr_repo}.git" "${pr_shas[@]}"
     git -C _src checkout --quiet --detach "${lidarr_sha}"
-    # Each branch describes itself in .github/README.md; keep the first so those never clash.
+    # A branch may still carry a .github/README.md; keep the first so those never clash.
     git -C _src config merge.keepfirst.driver true
     # Branches adding translation keys at the same sorted spot keep both; the check after the merges catches a key set twice.
     printf '%s\n' ".github/README.md merge=keepfirst" "src/NzbDrone.Core/Localization/Core/en.json merge=union" > _src/.git/info/attributes

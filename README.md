@@ -109,7 +109,7 @@
   - Discogs answers are kept in `discogs-cache.db` beside the database: releases and masters for 30 days, artists, discographies and pressing lists for 7 days. Searches, not-founds and outages are never stored, and housekeeping removes expired entries.
 - **Supplementary metadata sources** — branch [`feat/metadata-supplementary-sources`](https://github.com/chodeus/Lidarr/tree/feat/metadata-supplementary-sources), builds on `feat/discogs-disk-cache`, not submitted
   - A Supplementary role for metadata source profiles: the source only adds albums the artist doesn't have and never changes other sources' albums. It finds the artist through the artist's link to it (MusicBrainz lists Deezer and Discogs pages), with no name search. Albums it adds stay with the artist.
-- **Must Not Contain terms for metadata profiles** — branch [`metadata-profile-must-not-contain`](https://github.com/chodeus/Lidarr/tree/metadata-profile-must-not-contain), builds on `feat/metadata-supplementary-sources`, not submitted
+- **Must Not Contain terms for metadata profiles** — branch [`metadata-profile-must-not-contain`](https://github.com/chodeus/Lidarr/tree/metadata-profile-must-not-contain), builds on `feat/metadata-supplementary-sources` and `fix/keep-unlisted-metadata`, not submitted
   - Whole-word terms or regexes that keep matching albums (such as live recordings) out of an artist's albums on refresh, whichever metadata source they come from. Albums with files or added by hand stay.
   - Migration 900.
 - **Excluded tags and multiple indexers on release profiles** — branch [`feat/release-profile-tags-indexers`](https://github.com/chodeus/Lidarr/tree/feat/release-profile-tags-indexers), builds on `metadata-profile-must-not-contain`, not submitted
@@ -152,10 +152,10 @@
   - A release's year no longer maps it to another album of the artist whose title only loosely resembles it, over the album with the exact title or over no match at all. A release whose title is close to none of the artist's albums now maps to none of them.
 - **Torrent search grabbing a single for an album** — branch [`fix/release-type-mismatch`](https://github.com/chodeus/Lidarr/tree/fix/release-type-mismatch), not submitted
   - A torrent whose title gives its release type after the year, `(2001) [Single]` as Redacted does, is rejected when the type is Single and the album is an Album, or the reverse. When an artist has a single and an album with the same title and year, a search maps the release to the one whose type it gives.
-- **Remix releases grabbed for the original** — branch [`fix/remix-release-check`](https://github.com/chodeus/Lidarr/tree/fix/remix-release-check), not submitted
+- **Remix releases grabbed for the original** — branch [`fix/remix-release-check`](https://github.com/chodeus/Lidarr/tree/fix/remix-release-check), builds on `fix/release-type-mismatch`, not submitted
   - A release whose title carries a parenthesised qualifier, such as "Satisfaction (Netsky Remix)", maps to the artist's album with that full title when there is one, and to the plain title only when there isn't. Removing a pending item no longer removes a same-title release mapped to another album.
   - A remix release, named in round or square brackets, is refused when the album it maps to doesn't list the remix: no album, release or track title, on any of the album's releases, names the remixer. "(Extended Mix)", "(DJ Mix)", "(Bootleg)" and a credit such as "(with Little Mix)" are not remixes, and a remix word outside brackets needs some remix on the album.
-- **Album search taking a same-title album's release from another year** — branch [`fix/same-title-album-year`](https://github.com/chodeus/Lidarr/tree/fix/same-title-album-year), not submitted
+- **Album search taking a same-title album's release from another year** — branch [`fix/same-title-album-year`](https://github.com/chodeus/Lidarr/tree/fix/same-title-album-year), builds on `fix/remix-release-check` and `fix/undated-album-year`, not submitted
   - A release with a year that maps to an album not released in that year goes to the artist's album with the same title that was, so a search for the first album refuses it with "Album wasn't requested". "Released in that year" is the album's date or the date of a monitored release; an album with no date keeps the release.
   - A release type in the title, such as `[Single]`, stops the move when the other album's type is further from it. Without one, a release doesn't move to a smaller type, such as from an album to a single, nor from a single, EP or album to a broadcast or an album of type Other. Two same-title albums from the same year stay as they were.
 - **Manual import rows decided with their edits** — branch [`fix/manual-import-row-values`](https://github.com/chodeus/Lidarr/tree/fix/manual-import-row-values), builds on `image/import-grab-title`, not submitted
@@ -163,10 +163,10 @@
 
 ## How the build works
 
-- Each change is its own branch off `develop` in [chodeus/Lidarr](https://github.com/chodeus/Lidarr), so it can be opened as an upstream PR as it is.
-- `meta.json` lists them in `pr_branches`. The `update` workflow, every 3 hours, records each branch's head in `pr_shas`, and any change to a branch, to upstream `develop` or to the base image triggers a build.
+- Each change is its own branch off `develop` in [chodeus/Lidarr](https://github.com/chodeus/Lidarr), or off the branch it builds on, listed after it. A branch holds only its change, as upstream-style commits with no review rounds or fork-only files, so it can be cherry-picked or opened upstream as it is. A change ported from Sonarr or written by someone else keeps its author's commit first.
+- `meta.json` lists them in `pr_branches`. The `update` workflow, every 6 hours, records each branch's head in `pr_shas`, and any change to a branch, to upstream `develop` or to the base image triggers a build.
 - `build.sh source` merges the branches into `develop` in the listed order. If one no longer merges, the build fails and names it; rebase that branch onto `develop`, or merge `develop` into it when other branches are built on it.
-- Each branch, except the two open upstream PRs, has a `.github/README.md` with its PR description and CodeRabbit's summary, shown on its branch page. `build.sh source` keeps only the first of those files, so they never clash. Drop that commit before opening a branch as an upstream PR.
+- A later fix goes on its branch as its own commit. A rebase or amend needs a force-push, which leaves `pr_shas` naming a commit no branch holds: run `./build.sh update` and push `custom` straight after.
 - Branches that add translation keys at the same sorted spot in `en.json` keep both sides' keys. If the merged file sets a key twice, or isn't valid JSON, the build fails.
 - The daily `audit` workflow runs `build.sh audit` on the merged source: NuGet advisories, transitive ones included, in the projects the image ships (Lidarr, Lidarr.Update, Lidarr.Mono), and in the production frontend packages. A finding is posted to Discord. Patch it in a branch, as `chore/backend-dependency-advisories` did until `develop` moved to .NET 10, and drop that branch once `develop` catches up; or list the advisory in `audit-ignore.txt` with the reason.
 - After compiling, `build.sh plugins` checks the latest release of each plugin in `plugin_repos` against the build: every Lidarr type and member it uses must exist, and its classes must still implement every Lidarr interface and abstract member. A build that would break a plugin fails and is never published.
@@ -177,6 +177,6 @@
 
 ## Contributing a branch
 
-- Branch off `develop` in a fork: one change per branch, described in its `.github/README.md`.
+- Branch off `develop` in a fork: one change per branch.
 - Open a review-only pull request against `develop` on chodeus/Lidarr. It is never merged.
-- Once CodeRabbit's findings are dealt with and it has been reviewed, the branch is copied into chodeus/Lidarr, authors kept, and added to `pr_branches`. The image never builds from a fork.
+- Once CodeRabbit's findings are dealt with and it has been reviewed, its commits are added to chodeus/Lidarr as upstream-style commits, authors kept and without the review rounds, and the branch is added to `pr_branches`. The image never builds from a fork.

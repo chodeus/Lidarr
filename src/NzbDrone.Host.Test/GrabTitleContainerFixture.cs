@@ -28,7 +28,7 @@ namespace NzbDrone.App.Test
     {
         [TestCase(typeof(IMakeImportDecision), typeof(ImportDecisionMaker))]
         [TestCase(typeof(IManualImportService), typeof(ManualImportService))]
-        public void should_build_with_the_constructor_that_takes_history(Type service, Type implementation)
+        public void should_build_with_the_constructor_that_takes_history_and_the_track_scorer(Type service, Type implementation)
         {
             var container = new Container(rules => rules.WithNzbDroneRules())
                 .AutoAddServices(AssemblyLoader.LoadBaseAssemblies())
@@ -49,6 +49,7 @@ namespace NzbDrone.App.Test
 
             built.Should().BeOfType(implementation);
             implementation.GetField("_historyService", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
+            implementation.GetField("_formatCalculator", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
         }
     }
 }

@@ -9,6 +9,7 @@ using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Common;
+using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.History;
@@ -460,6 +461,28 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
             var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
 
             result.Single().Item.IndexerFlags.Should().Be(IndexerFlags.Freeleech);
+        }
+
+        [Test]
+        public void should_score_each_release_before_the_album_specifications()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            var scored = new List<CustomFormat> { new CustomFormat("Scored") { Id = 1 } };
+            List<CustomFormat> seenByAlbumSpecification = null;
+
+            Mocker.GetMock<ILocalTrackCustomFormatCalculationService>()
+                  .Setup(s => s.UpdateCustomFormats(It.IsAny<List<LocalTrack>>(), true))
+                  .Callback<List<LocalTrack>, bool>((localTracks, newDownload) => localTracks.ForEach(x => x.CustomFormats = scored));
+            _albumpass1.Setup(c => c.IsSatisfiedBy(It.IsAny<LocalAlbumRelease>(), It.IsAny<DownloadClientItem>()))
+                       .Callback<LocalAlbumRelease, DownloadClientItem>((release, item) => seenByAlbumSpecification = release.LocalTracks.Single().CustomFormats)
+                       .Returns(Decision.Accept());
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, null, new ImportDecisionMakerConfig { NewDownload = true });
+
+            seenByAlbumSpecification.Should().BeSameAs(scored);
+            result.Single().Item.CustomFormats.Should().BeSameAs(scored);
         }
 
         [Test]

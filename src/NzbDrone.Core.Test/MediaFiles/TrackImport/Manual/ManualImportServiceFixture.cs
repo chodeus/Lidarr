@@ -19,6 +19,7 @@ using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.MediaFiles.TrackImport.Manual;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Music;
+using NzbDrone.Core.Organizer;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
@@ -97,6 +98,19 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
                 },
                 ImportMode = ImportMode.Auto
             });
+        }
+
+        private void GivenRealScoring()
+        {
+            var namingConfig = NamingConfig.Default;
+            namingConfig.RenameTracks = true;
+            namingConfig.StandardTrackFormat = "{Artist Name} - {Track Title} [{Quality Title}]";
+            Mocker.GetMock<INamingConfigService>().Setup(s => s.GetConfig()).Returns(namingConfig);
+            Mocker.GetMock<IQualityDefinitionService>().Setup(s => s.Get(It.IsAny<Quality>())).Returns<Quality>(q => Quality.DefaultQualityDefinitions.First(d => d.Quality == q));
+
+            Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
+            Mocker.SetConstant<IBuildFileNames>(Mocker.Resolve<FileNameBuilder>());
+            Mocker.SetConstant<ILocalTrackCustomFormatCalculationService>(Mocker.Resolve<LocalTrackCustomFormatCalculationService>());
         }
 
         [Test]
@@ -186,7 +200,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
         [Test]
         public void should_score_an_edited_row_by_its_grab_title_release_group_and_flags()
         {
-            Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
+            GivenRealScoring();
             Mocker.GetMock<ICustomFormatService>()
                   .Setup(s => s.All())
                   .Returns(new List<CustomFormat>
@@ -217,7 +231,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
         [Test]
         public void should_show_a_library_row_with_its_saved_flags_and_score_it_by_its_saved_title_and_flags()
         {
-            Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
+            GivenRealScoring();
             Mocker.GetMock<ICustomFormatService>()
                   .Setup(s => s.All())
                   .Returns(new List<CustomFormat>
@@ -259,9 +273,56 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
         }
 
         [Test]
+        public void should_score_an_edited_row_by_its_renamed_name_with_the_rows_quality()
+        {
+            GivenRealScoring();
+            Mocker.GetMock<ICustomFormatService>()
+                  .Setup(s => s.All())
+                  .Returns(new List<CustomFormat> { new CustomFormat("Renamed", new ReleaseTitleSpecification { Value = @"^Artist - Renamed Title \[MP3-320\]\.flac$" }) { Id = 1 } });
+
+            var artist = new Artist { Id = 1, Name = "Artist" };
+            var album = new Album { Id = 1, Title = "Album" };
+            var release = new AlbumRelease { Media = new List<Medium> { new Medium { Number = 1 } } };
+            var track = new Track { Title = "Renamed Title", AbsoluteTrackNumber = 1, MediumNumber = 1 };
+
+            Mocker.GetMock<IMakeImportDecision>()
+                  .Setup(s => s.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerInfo>(), It.IsAny<ImportDecisionMakerConfig>()))
+                  .Returns(new List<ImportDecision<LocalTrack>>
+                  {
+                      new ImportDecision<LocalTrack>(new LocalTrack { Path = _downloadedPath, Artist = artist, Album = album, Release = release, Tracks = new List<Track> { track }, Quality = new QualityModel(Quality.FLAC) })
+                  });
+
+            var result = Subject.UpdateItems(new List<ManualImportItem>
+            {
+                new ManualImportItem { Path = _downloadedPath, Artist = artist, Album = album, Quality = new QualityModel(Quality.MP3_320) }
+            });
+
+            result.Should().ContainSingle().Which.CustomFormats.Select(f => f.Name).Should().Equal("Renamed");
+        }
+
+        [Test]
+        public void should_score_the_files_of_a_manual_import_before_importing_them()
+        {
+            var scored = new List<CustomFormat> { new CustomFormat("Scored") { Id = 1 } };
+            List<CustomFormat> seenByImport = null;
+
+            Mocker.GetMock<ILocalTrackCustomFormatCalculationService>()
+                  .Setup(s => s.UpdateCustomFormats(It.IsAny<List<LocalTrack>>(), true))
+                  .Callback<List<LocalTrack>, bool>((localTracks, newDownload) => localTracks.ForEach(x => x.CustomFormats = scored));
+            Mocker.GetMock<IImportApprovedTracks>()
+                  .Setup(s => s.Import(It.IsAny<List<ImportDecision<LocalTrack>>>(), It.IsAny<bool>(), It.IsAny<DownloadClientItem>(), It.IsAny<ImportMode>()))
+                  .Callback<List<ImportDecision<LocalTrack>>, bool, DownloadClientItem, ImportMode>((decisions, replace, item, mode) => seenByImport = decisions.Single().Item.CustomFormats)
+                  .Returns(new List<ImportResult>());
+
+            GivenManualImport(_downloadedPath, "dl-1");
+
+            seenByImport.Should().BeSameAs(scored);
+        }
+
+        [Test]
         public void should_return_no_formats_for_an_edited_row_without_an_artist()
         {
-            Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
+            GivenRealScoring();
             Mocker.GetMock<ICustomFormatService>()
                   .Setup(s => s.All())
                   .Returns(new List<CustomFormat> { new CustomFormat("WEB", new ReleaseTitleSpecification { Value = @"\bWEB\b" }) { Id = 1 } });

@@ -89,6 +89,16 @@ namespace NzbDrone.App.Test
         }
 
         [Test]
+        public void should_give_the_fingerprinting_service_the_config_file()
+        {
+            var fingerprinting = _container.GetRequiredService<NzbDrone.Core.Parser.IFingerprintingService>();
+
+            typeof(NzbDrone.Core.Parser.FingerprintingService)
+                .GetField("_configFileProvider", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .GetValue(fingerprinting).Should().NotBeNull();
+        }
+
+        [Test]
         public void should_return_same_instance_via_resolve_and_resolveall()
         {
             var first = (DownloadMonitoringService)_container.GetRequiredService<IHandle<TrackedDownloadsRemovedEvent>>();

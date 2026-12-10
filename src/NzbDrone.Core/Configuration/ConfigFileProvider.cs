@@ -61,6 +61,10 @@ namespace NzbDrone.Core.Configuration
         string SyslogLevel { get; }
         bool LogDbEnabled { get; }
         string Theme { get; }
+
+        // A default body, so plugins that implement this interface still build
+        string AcoustIdApiKey => null;
+
         string PostgresHost { get; }
         int PostgresPort { get; }
         string PostgresUser { get; }
@@ -251,6 +255,11 @@ namespace NzbDrone.Core.Configuration
                 : GetValueEnum("ConsoleLogFormat", ConsoleLogFormat.Standard, false);
 
         public string Theme => _appOptions.Theme ?? GetValue("Theme", "auto", persist: false);
+
+        // A blank variable, as compose writes for an unset one, must not hide a key in config.xml
+        public string AcoustIdApiKey => _appOptions.AcoustIdApiKey.IsNotNullOrWhiteSpace()
+            ? _appOptions.AcoustIdApiKey.Trim()
+            : GetValue("AcoustIdApiKey", string.Empty, persist: false);
 
         public string PostgresHost => _postgresOptions?.Host ?? GetValue("PostgresHost", string.Empty, persist: false);
         public string PostgresUser => _postgresOptions?.User ?? GetValue("PostgresUser", string.Empty, persist: false);

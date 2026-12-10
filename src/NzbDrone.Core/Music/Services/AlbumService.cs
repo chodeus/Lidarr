@@ -105,7 +105,9 @@ namespace NzbDrone.Core.Music
 
         public Album FindByTitleAndYear(int artistMetadataId, string title, int? year)
         {
-            var album = _albumRepository.FindByTitle(artistMetadataId, title);
+            // Exact title first, as one artist can hold two titles that clean alike
+            var albums = _albumRepository.GetAlbumsByTitle(artistMetadataId, title);
+            var album = albums.Where(a => a.Title == title).ExclusiveOrDefault() ?? albums.ExclusiveOrDefault();
 
             if (album == null)
             {

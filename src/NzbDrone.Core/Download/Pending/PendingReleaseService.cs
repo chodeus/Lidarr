@@ -221,11 +221,15 @@ namespace NzbDrone.Core.Download.Pending
 
         public void RemovePendingQueueItems(int queueId)
         {
-            var targetItem = FindPendingRelease(queueId);
-            var artistReleases = _repository.AllByArtistId(targetItem.ArtistId);
+            // Map once: a second mapping can move the target to an album added in between
+            var pendingReleases = GetPendingReleases();
+            var targetItem = FindPendingRelease(pendingReleases, queueId);
+            var targetAlbumIds = targetItem.RemoteAlbum.Albums.Select(a => a.Id).ToList();
 
-            var releasesToRemove = artistReleases.Where(
-                c => c.ParsedAlbumInfo.AlbumTitle == targetItem.ParsedAlbumInfo.AlbumTitle);
+            // A remix and its original share AlbumTitle but map to different albums
+            var releasesToRemove = pendingReleases.Where(
+                c => c.ParsedAlbumInfo.AlbumTitle == targetItem.ParsedAlbumInfo.AlbumTitle &&
+                     c.RemoteAlbum.Albums.Any(a => targetAlbumIds.Contains(a.Id)));
 
             _repository.DeleteMany(releasesToRemove.Select(c => c.Id));
         }
@@ -464,9 +468,9 @@ namespace NzbDrone.Core.Download.Pending
             }
         }
 
-        private PendingRelease FindPendingRelease(int queueId)
+        private PendingRelease FindPendingRelease(List<PendingRelease> pendingReleases, int queueId)
         {
-            return GetPendingReleases().First(p => p.RemoteAlbum.Albums.Any(e => queueId == GetQueueId(p, e)));
+            return pendingReleases.First(p => p.RemoteAlbum.Albums.Any(e => queueId == GetQueueId(p, e)));
         }
 
         private int GetQueueId(PendingRelease pendingRelease, Album album)

@@ -67,12 +67,12 @@ namespace NzbDrone.Core.Test.MusicTests.AlbumRepositoryTests
                 .Returns(_albums);
 
             Mocker.GetMock<IAlbumRepository>()
-                .Setup(s => s.FindByTitle(It.IsAny<int>(), "Peppermint Winter"))
-                .Returns(_albums[3]);
+                .Setup(s => s.GetAlbumsByTitle(It.IsAny<int>(), "Peppermint Winter"))
+                .Returns(new List<Album> { _albums[3] });
 
             Mocker.GetMock<IAlbumRepository>()
-                .Setup(s => s.FindByTitle(It.IsAny<int>(), "Greatest Hits"))
-                .Returns(_albums[0]);
+                .Setup(s => s.GetAlbumsByTitle(It.IsAny<int>(), "Greatest Hits"))
+                .Returns(new List<Album> { _albums[0] });
 
             Mocker.SetConstant<IAlbumYearMatcher>(new AlbumYearMatcher());
         }
@@ -117,8 +117,8 @@ namespace NzbDrone.Core.Test.MusicTests.AlbumRepositoryTests
         public void should_return_null_when_album_not_found()
         {
             Mocker.GetMock<IAlbumRepository>()
-                .Setup(s => s.FindByTitle(It.IsAny<int>(), "Nonexistent Album"))
-                .Returns((Album)null);
+                .Setup(s => s.GetAlbumsByTitle(It.IsAny<int>(), "Nonexistent Album"))
+                .Returns(new List<Album>());
 
             var album = Subject.FindByTitleAndYear(0, "Nonexistent Album", 2012);
 

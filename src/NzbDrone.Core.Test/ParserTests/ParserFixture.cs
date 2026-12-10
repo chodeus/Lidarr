@@ -189,6 +189,64 @@ namespace NzbDrone.Core.Test.ParserTests
             parseResult.Discography.Should().Be(discography);
         }
 
+        [TestCase("Benny Benassi & The Biz - Satisfaction (Netsky Remix) (2024) [Remix] [FLAC Lossless / WEB]", "Satisfaction", "(Netsky Remix)")]
+        [TestCase("MGMT - Kids (Soulwax Remix) [FLAC]", "Kids", "(Soulwax Remix)")]
+        [TestCase("Artist Name - Album Title (Some Remix) (2015) FLAC", "Album Title", "(Some Remix)")]
+        [TestCase("Artist.Name-Album.Title.(Some.Remix).(2015).FLAC", "Album Title", "(Some Remix)")]
+        [TestCase("Artist_Name-Album_Title_(Some_Remix)_(2015)_FLAC", "Album Title", "(Some Remix)")]
+        [TestCase("Artist.Name-Album.Title.(Some.Remix)-(CAT123)-SINGLE-WEB-FLAC-2015-GRP", "Album Title (Some Remix)", "")]
+        [TestCase("Artist Name - Album Title! (Some Remix) (2015) FLAC", "Album Title", "(Some Remix)")]
+        [TestCase("Artist Name - Album Title? (Some Remix) (2015) FLAC", "Album Title", "(Some Remix)")]
+        [TestCase("Artist Name - Album Titlin' (Some Remix) (2015) FLAC", "Album Titlin", "(Some Remix)")]
+        [TestCase("Artist Name - Album Title… (Some Remix) (2015) FLAC", "Album Title", "(Some Remix)")]
+        [TestCase("Artist Name - Album Title (Some Remixer _ Other Remixer Remixes) FLAC", "Album Title", "(Some Remixer _ Other Remixer Remixes)")]
+        [TestCase("Artist Name - Album Title (feat. Some Singer) (2015) FLAC", "Album Title", "(feat. Some Singer)")]
+        [TestCase("The Weeknd - Out Of Time (Remix Bundle) (2022) [Remix] [FLAC 24bit Lossless / WEB]", "Out Of Time", "(Remix Bundle)")]
+        [TestCase("David Guetta - When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix) FLAC  16bit 44.1kHz", "When We Were Young", "(The Logical Song)|(Steve Aoki & KAAZE Remix)")]
+        [TestCase("Taylor Swift - Red (Taylor’s Version): She Wrote A Song About Me Chapter (2022) [album] [Explicit] [FLAC 24bit 96kHz] [WEB]", "Red", "")]
+        [TestCase("Artist Name - Album Title (Taylor’s Version) (Deluxe): From The Vault Chapter (2022) [FLAC]", "Album Title", "")]
+        [TestCase("Artist.Name-Red.(Taylors.Version):.She.Wrote.A.Song.About.Me.Chapter.(2022).FLAC", "Red", "")]
+        [TestCase("Artist_Name-Red_(Taylors_Version)_:_Chapter_(2022)_FLAC", "Red", "")]
+        [TestCase("Artist Name - Album Title (2001) [Album] [FLAC Lossless / WEB]", "Album Title", "")]
+        [TestCase("Bad Movie Cast - Bad: The Soundtrack (2024) [FLAC (M4A) Lossless] [WEB]", "Bad: The Soundtrack", "")]
+        [TestCase("Phil Collins - A Hot Night in Paris {Live; 2019 Remaster} (1999) [FLAC 24bit 96kHz] [WEB]", "A Hot Night in Paris {Live; 2019 Remaster", "")]
+        [TestCase("(Heavy Metal) Aria - Discography(46 CD) [1985 - 2015]", "Discography", "")]
+        public void should_read_the_bracketed_qualifiers_after_the_album_title(string postTitle, string title, string qualifiers)
+        {
+            var parseResult = Parser.Parser.ParseAlbumTitle(postTitle);
+            parseResult.AlbumTitle.Should().Be(title);
+            string.Join("|", parseResult.AlbumQualifiers).Should().Be(qualifiers);
+        }
+
+        [Test]
+        public void should_list_the_album_titles_longest_first_then_by_the_later_bracket()
+        {
+            var parseResult = Parser.Parser.ParseAlbumTitle("David Guetta - When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix) FLAC  16bit 44.1kHz");
+
+            parseResult.AlbumTitles().Should().Equal(
+                "When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix)",
+                "When We Were Young (Steve Aoki & KAAZE Remix)",
+                "When We Were Young (The Logical Song)",
+                "When We Were Young");
+        }
+
+        [Test]
+        public void should_list_the_album_titles_with_the_first_three_qualifiers_only()
+        {
+            var parseResult = Parser.Parser.ParseAlbumTitle("Artist Name - Song Title (A) (B) (C) (D) FLAC");
+
+            parseResult.AlbumQualifiers.Should().Equal("(A)", "(B)", "(C)", "(D)");
+            parseResult.AlbumTitles().Should().Equal(
+                "Song Title (A) (B) (C)",
+                "Song Title (B) (C)",
+                "Song Title (A) (C)",
+                "Song Title (A) (B)",
+                "Song Title (C)",
+                "Song Title (B)",
+                "Song Title (A)",
+                "Song Title");
+        }
+
         [TestCase("Black Sabbath - Black Sabbath FLAC")]
         [TestCase("Black Sabbath Black Sabbath FLAC")]
         [TestCase("BlaCk SabBaTh Black SabBatH FLAC")]

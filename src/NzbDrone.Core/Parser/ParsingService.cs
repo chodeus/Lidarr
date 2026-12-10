@@ -119,7 +119,6 @@ namespace NzbDrone.Core.Parser
 
         public List<Album> GetAlbums(ParsedAlbumInfo parsedAlbumInfo, Artist artist, SearchCriteriaBase searchCriteria = null)
         {
-            var albumTitle = parsedAlbumInfo.AlbumTitle;
             var result = new List<Album>();
 
             if (parsedAlbumInfo.AlbumTitle == null)
@@ -152,15 +151,10 @@ namespace NzbDrone.Core.Parser
 
             var releaseYear = parsedAlbumInfo.ReleaseYear;
 
-            if (searchCriteria != null)
-            {
-                albumInfo = FindAlbumInSearchCriteria(searchCriteria.Albums, albumTitle, releaseYear, parsedAlbumInfo.AlbumType);
-            }
-
-            if (albumInfo == null)
-            {
-                albumInfo = _albumService.FindByTitleAndYear(artist.ArtistMetadataId, parsedAlbumInfo.AlbumTitle, releaseYear);
-            }
+            // Longest title first, so a remix single wins over its original
+            albumInfo = parsedAlbumInfo.AlbumTitles()
+                .Select(title => FindAlbumByTitle(title, parsedAlbumInfo, artist, searchCriteria))
+                .FirstOrDefault(album => album != null);
 
             if (albumInfo == null)
             {
@@ -181,9 +175,23 @@ namespace NzbDrone.Core.Parser
             return result;
         }
 
+        private Album FindAlbumByTitle(string title, ParsedAlbumInfo parsedAlbumInfo, Artist artist, SearchCriteriaBase searchCriteria)
+        {
+            var album = searchCriteria == null ? null : FindAlbumInSearchCriteria(searchCriteria.Albums, title, parsedAlbumInfo.ReleaseYear, parsedAlbumInfo.AlbumType);
+
+            return album ?? _albumService.FindByTitleAndYear(artist.ArtistMetadataId, title, parsedAlbumInfo.ReleaseYear);
+        }
+
         private Album FindAlbumInSearchCriteria(List<Album> albums, string albumTitle, int? releaseYear, string albumType)
         {
+            // Exact title first, as one artist can hold two titles that clean alike; then the clean title, as a release rarely spells a qualifier in the album's case
             var matchingAlbums = albums.Where(e => e.Title == albumTitle).ToList();
+            var cleanTitle = albumTitle.CleanArtistName();
+
+            if (matchingAlbums.Empty() && cleanTitle.IsNotNullOrWhiteSpace())
+            {
+                matchingAlbums = albums.Where(e => e.CleanTitle == cleanTitle).ToList();
+            }
 
             if (!matchingAlbums.Any())
             {

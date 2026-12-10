@@ -26,6 +26,11 @@ namespace NzbDrone.Core.CustomFormats
             return ParseCustomFormat(localTrack);
         }
 
+        List<CustomFormat> ParseCustomFormat(TrackFile trackFile, Artist artist, long size)
+        {
+            return ParseCustomFormat(trackFile, artist);
+        }
+
         List<List<CustomFormat>> ParseCustomFormats(List<TrackFile> albumFiles, Artist artist)
         {
             return albumFiles.Select(f => ParseCustomFormat(f, artist)).ToList();
@@ -64,6 +69,11 @@ namespace NzbDrone.Core.CustomFormats
         public List<CustomFormat> ParseCustomFormat(TrackFile trackFile)
         {
             return ParseCustomFormat(trackFile, trackFile.Artist.Value, _formatService.All(), trackFile.Size);
+        }
+
+        public List<CustomFormat> ParseCustomFormat(TrackFile trackFile, Artist artist, long size)
+        {
+            return ParseCustomFormat(trackFile, artist, _formatService.All(), size);
         }
 
         public List<List<CustomFormat>> ParseCustomFormats(List<TrackFile> albumFiles, Artist artist)

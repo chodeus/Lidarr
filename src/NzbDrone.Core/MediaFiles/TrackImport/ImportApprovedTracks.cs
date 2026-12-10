@@ -16,6 +16,7 @@ using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Music.Commands;
 using NzbDrone.Core.Music.Events;
+using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Qualities;
 using NzbDrone.Core.RootFolders;
@@ -162,6 +163,13 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                                          .Any())
                     {
                         importResults.Add(new ImportResult(importDecision, "Track has already been imported"));
+                        continue;
+                    }
+
+                    if (IsLinkedAndUnchanged(localTrack))
+                    {
+                        _logger.Debug("Skipping {0}, already linked to these tracks and unchanged on disk", localTrack.Path);
+                        importResults.Add(new ImportResult(importDecision, "Track file is already linked to these tracks"));
                         continue;
                     }
 
@@ -320,6 +328,18 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             _trackService.SetFileIds(filesToAdd.SelectMany(x => x.Tracks.Value).ToList());
             _logger.Debug($"TrackFileIds updated, total {watch.ElapsedMilliseconds}ms");
 
+            if (replaceExisting)
+            {
+                try
+                {
+                    RemoveOrphanedCopies(allImportedTrackFiles);
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't look for unmapped copies of the imported tracks");
+                }
+            }
+
             // now that trackfiles have been inserted and ids generated, publish the import events
             foreach (var trackImportedEvent in trackImportedEvents)
             {
@@ -472,6 +492,93 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             {
                 decision.Reject(new Rejection("Failed to add missing album", RejectionType.Temporary));
             }
+        }
+
+        // A rescan that identifies an unmapped sibling pulls the album's linked files in too; re-importing them only recreates their rows
+        private bool IsLinkedAndUnchanged(LocalTrack localTrack)
+        {
+            if (!localTrack.ExistingFile || localTrack.Tracks.Empty())
+            {
+                return false;
+            }
+
+            var existingFile = _mediaFileService.GetFileWithPath(localTrack.Path.CleanFilePath());
+
+            return existingFile != null &&
+                   existingFile.AlbumId == localTrack.Album.Id &&
+                   existingFile.IsUnchanged(localTrack.Size, localTrack.Modified) &&
+                   existingFile.Tracks?.Value != null &&
+                   existingFile.Tracks.Value.Select(t => t.Id).ToHashSet().SetEquals(localTrack.Tracks.Select(t => t.Id));
+        }
+
+        // RemoveExistingTrackFiles skips unlinked copies (AlbumId 0); only remove one the import at least matches in quality
+        private void RemoveOrphanedCopies(List<TrackFile> importedFiles)
+        {
+            foreach (var folder in importedFiles.GroupBy(f => Path.GetDirectoryName(f.Path)))
+            {
+                var artist = folder.First().Artist.Value;
+                var qualityComparer = new QualityModelComparer(artist.QualityProfile);
+
+                var orphans = _mediaFileService.GetFilesWithBasePath(folder.Key)
+                    .Where(f => f.AlbumId == 0 &&
+                                Path.GetDirectoryName(f.Path).PathEquals(folder.Key) &&
+                                folder.All(i => !i.Path.PathEquals(f.Path)) &&
+                                _diskProvider.FileExists(f.Path))
+                    .ToList();
+
+                foreach (var orphan in orphans)
+                {
+                    var tags = _audioTagService.ReadTags(orphan.Path);
+                    var replacements = folder.Where(i => i.Tracks.Value.Any(t => IsSameTrack(tags, t))).ToList();
+
+                    if (replacements.Empty())
+                    {
+                        continue;
+                    }
+
+                    // Group order counts, or a 16-bit import would replace a 24-bit copy in the same group
+                    if (replacements.All(i => qualityComparer.Compare(i.Quality, orphan.Quality, true) < 0))
+                    {
+                        _logger.Debug("Keeping unmapped copy {0}, its quality {1} beats the import", orphan.Path, orphan.Quality);
+                        continue;
+                    }
+
+                    _logger.Info("Removing unmapped copy of an imported track: {0}", orphan.Path);
+
+                    try
+                    {
+                        var subfolder = _diskProvider.GetParentFolder(artist.Path).GetRelativePath(_diskProvider.GetParentFolder(orphan.Path));
+                        _recycleBinProvider.DeleteFile(orphan.Path, subfolder);
+                    }
+                    catch (Exception e)
+                    {
+                        _logger.Warn(e, "Couldn't remove unmapped copy {0}", orphan.Path);
+                        continue;
+                    }
+
+                    orphan.Artist = artist;
+                    _mediaFileService.Delete(orphan, DeleteMediaFileReason.Upgrade);
+                }
+            }
+        }
+
+        private static bool IsSameTrack(ParsedTrackInfo tags, Track track)
+        {
+            if (tags == null)
+            {
+                return false;
+            }
+
+            if (tags.RecordingMBId.IsNotNullOrWhiteSpace() && track.ForeignRecordingId.IsNotNullOrWhiteSpace())
+            {
+                return tags.RecordingMBId == track.ForeignRecordingId;
+            }
+
+            return (tags.TrackNumbers ?? Array.Empty<int>()).Contains(track.AbsoluteTrackNumber) &&
+                   (tags.DiscNumber == 0 || tags.DiscNumber == track.MediumNumber) &&
+                   tags.Title.IsNotNullOrWhiteSpace() &&
+                   track.Title.IsNotNullOrWhiteSpace() &&
+                   Parser.Parser.NormalizeTitle(tags.Title.CleanTrackTitle()) == Parser.Parser.NormalizeTitle(track.Title.CleanTrackTitle());
         }
 
         private void RemoveExistingTrackFiles(Artist artist, Album album)

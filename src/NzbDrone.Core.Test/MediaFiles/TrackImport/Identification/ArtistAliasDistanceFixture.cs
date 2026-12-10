@@ -110,17 +110,13 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Identification
         }
 
         [Test]
-        public void should_score_no_names_or_aliases_like_a_missing_name()
+        public void should_score_no_spellings_like_a_missing_name()
         {
-            var a = new Distance();
-            a.AddStringToClosest("artist", "value", new List<string>(), new List<string>());
             var b = new Distance();
             b.AddString("artist", "value", null);
-            a.Penalties["artist"].Should().Equal(b.Penalties["artist"]);
 
-            var c = new Distance();
-            c.AddStringToClosest("artist", "", new List<string>(), new List<string>());
-            c.Penalties["artist"].Single().Should().Be(0.0);
+            Distance.ClosestPenalty("value", new List<string>()).Should().Be(b.Penalties["artist"].Single());
+            Distance.ClosestPenalty("", new List<string>()).Should().Be(0.0);
         }
 
         [Test]
@@ -158,7 +154,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Identification
         {
             var release = Release(Artist("The Artist Name"), "Album Title");
 
-            Score(LocalTracks(release, "Artist Name"), release).Penalties["artist"].Single().Should().Be(0.0);
+            Score(LocalTracks(release, "Artist Name"), release).Penalties["artist"].Single().Should().BeLessThan(Distance.AliasPenalty);
         }
 
         [Test]
@@ -175,6 +171,15 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Identification
             var release = Release(Artist("Artist Name", "Former Name"), "album");
 
             Score(LocalTracks(release, "Former Name"), release).Penalties["artist"].Single().Should().BeGreaterThan(0.0).And.BeLessThan(0.1);
+        }
+
+        // One artist of several, matched through an alias: the credited-artist penalty plus the alias penalty
+        [Test]
+        public void should_match_a_credited_artist_by_alias()
+        {
+            var release = Release(Artist("Artist Name", "Former Name"), "album");
+
+            Score(LocalTracks(release, "Former Name & Other Artist"), release).Penalties["artist"].Single().Should().BeApproximately(0.2 + Distance.AliasPenalty, 0.001);
         }
     }
 }

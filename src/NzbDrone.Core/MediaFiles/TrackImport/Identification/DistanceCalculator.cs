@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation;
@@ -12,10 +13,28 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
 {
     public static class DistanceCalculator
     {
+        // One artist of several is weaker evidence than the whole credit, so it only wins over a whole-credit miss of more than this
+        private const double CreditedArtistPenalty = 0.2;
+
+        // Keeps the credit as written ahead of its looser reading when both are candidates
+        private const double LooseReadingPenalty = 0.01;
+
+        // Far longer than any real credit; the credit patterns backtrack quadratically on long input from a file's tag
+        private const int MaxArtistTagLength = 1000;
+
+        // Keeps the credit as written ahead of the same credit with its featured guests left out
+        private const double WithoutGuestsPenalty = 0.01;
+
         private static readonly Logger Logger = NzbDroneLogger.GetLogger(typeof(DistanceCalculator));
 
         public static readonly List<string> VariousArtistIds = new List<string> { "89ad4ac3-39f7-470e-963a-56509c546377" };
         private static readonly List<string> VariousArtistNames = new List<string> { "various artists", "various", "va", "unknown" };
+        private static readonly Regex FeaturedArtists = new Regex(@"\s*[(\[]\s*(?:feat|ft|featuring)\b(?:\.\s*|\s+)(?=\w)[^)\]]*[)\]]?|(?:\s+|\s*[;/,&]\s*)(?:feat|ft|featuring)\b(?:\.\s*|\s+)(?=\w).*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex Ampersand = new Regex(@"\s*&\s*", RegexOptions.Compiled);
+        private static readonly Regex LeadingThe = new Regex(@"^\s*the\s+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex ArtistSeparators = new Regex(@"\s*[;,&]\s*", RegexOptions.Compiled);
+        private static readonly Regex SlashSeparator = new Regex(@"\s*/\s*", RegexOptions.Compiled);
+        private static readonly Regex WebAddress = new Regex(@"^(?:[a-z][a-z0-9+.-]*://[^\s;,&]+|www\.[^\s;,&]+|[^\s/;,&]+\.(?:com|net|org|info|biz|ru|io)(?:/[^\s;,&]*)?)(?:\?[^\s;,]*)?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly List<IsoCountry> PreferredCountries = new List<string>
         {
             "United States",
@@ -28,6 +47,52 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
         {
             return localTrack.FileTrackInfo.TrackNumbers[0] != mbTrack.AbsoluteTrackNumber &&
                 localTrack.FileTrackInfo.TrackNumbers[0] != totalTrackNumber;
+        }
+
+        // The name ahead of its aliases, so an artist named as tagged wins over another artist that has the name as an alias
+        private static double NameOrAliasPenalty(string tag, List<string> names, List<string> aliases, Func<string, List<string>, double> penalty)
+        {
+            return aliases.Any() ? Math.Min(penalty(tag, names), penalty(tag, aliases) + Distance.AliasPenalty) : penalty(tag, names);
+        }
+
+        // "&" against "and", or a missing leading "The", costs short names more than CreditedArtistPenalty
+        private static double WholeCreditPenalty(string tag, List<string> names)
+        {
+            return Math.Min(Distance.ClosestPenalty(tag, names), Distance.ClosestPenalty(LooseReading(tag), names.Select(LooseReading)) + LooseReadingPenalty);
+        }
+
+        private static string LooseReading(string name)
+        {
+            return LeadingThe.Replace(Ampersand.Replace(name ?? "", " and "), "");
+        }
+
+        // A web address in the artist tag is a watermark, not a name, unless the artist is named like one
+        private static bool IsWatermark(string tag, List<string> names)
+        {
+            return IsWebAddress(tag) && !names.Any(IsWebAddress);
+        }
+
+        private static bool IsWebAddress(string name)
+        {
+            return WebAddress.IsMatch((name ?? "").Trim());
+        }
+
+        private static string WithoutGuests(string tag)
+        {
+            return FeaturedArtists.Replace(tag, "");
+        }
+
+        // A piece that cleans to nothing would match an artist whose name does too
+        private static List<string> CreditedArtists(string tag)
+        {
+            var main = WithoutGuests(tag);
+
+            // A web address in the credit is a watermark, so its path isn't split into artists
+            var pieces = ArtistSeparators.Split(main).ToList();
+            var addresses = pieces.RemoveAll(IsWebAddress);
+            var artists = pieces.SelectMany(p => SlashSeparator.Split(p)).Where(Distance.HasLettersOrDigits).ToList();
+
+            return main != tag || artists.Count > 1 || addresses > 0 ? artists : new List<string>();
         }
 
         public static int GetTotalTrackNumber(Track track, List<Track> allTracks)
@@ -83,22 +148,28 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
         {
             var dist = new Distance();
 
-            if (!VariousArtistIds.Contains(release.Album.Value.ArtistMetadata.Value.ForeignArtistId))
+            var artist = localTracks.MostCommon(x => x.FileTrackInfo.ArtistTitle) ?? "";
+
+            if (artist.Length > MaxArtistTagLength)
             {
-                var artist = localTracks.MostCommon(x => x.FileTrackInfo.ArtistTitle) ?? "";
-                var metadata = release.Album.Value.ArtistMetadata.Value;
+                artist = artist.Substring(0, MaxArtistTagLength);
+            }
 
-                // Files tagged with an artist's former or alternate name still match, and tags often leave out a leading "The", as artist lookups allow
-                var name = metadata.Name ?? "";
-                var names = new List<string> { name };
+            var metadata = release.Album.Value.ArtistMetadata.Value;
+            var names = new List<string> { metadata.Name };
+            var aliases = (metadata.Aliases ?? new List<string>()).Where(Distance.HasLettersOrDigits).ToList();
 
-                if (name.IsNotNullOrWhiteSpace())
-                {
-                    names.Add(name.StartsWith("The ", StringComparison.OrdinalIgnoreCase) ? name.Substring(4) : "The " + name);
-                }
-
-                dist.AddStringToClosest("artist", artist, names, metadata.Aliases ?? new List<string>());
-                Logger.Trace("artist: {0} vs {1} or its {2} aliases; {3}", artist, name, metadata.Aliases?.Count ?? 0, dist.NormalizedDistance());
+            // Only the name decides whether the tag is a watermark: another artist's release would skip it, so a web-like alias would lose
+            if (!VariousArtistIds.Contains(metadata.ForeignArtistId) && !IsWatermark(artist, names))
+            {
+                // The credit without its guests is scored whole too, so a name such as "Earth, Wind & Fire" isn't only scored piece by piece
+                var main = WithoutGuests(artist);
+                var penalty = CreditedArtists(artist).Select(a => NameOrAliasPenalty(a, names, aliases, Distance.ClosestPenalty) + CreditedArtistPenalty)
+                                                     .Append(NameOrAliasPenalty(artist, names, aliases, WholeCreditPenalty))
+                                                     .Append(main != artist ? NameOrAliasPenalty(main, names, aliases, WholeCreditPenalty) + WithoutGuestsPenalty : 1.0)
+                                                     .Min();
+                dist.Add("artist", penalty);
+                Logger.Trace("artist: {0} vs {1} or its {2} aliases; {3}", artist, metadata.Name, aliases.Count, dist.NormalizedDistance());
             }
 
             var title = localTracks.MostCommon(x => x.FileTrackInfo.AlbumTitle) ?? "";

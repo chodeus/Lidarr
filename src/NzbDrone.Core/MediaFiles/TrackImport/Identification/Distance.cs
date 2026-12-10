@@ -131,16 +131,16 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
         // An alias match counts a little worse than the name, so the artist a name belongs to wins over another artist sharing it as an alias
         public const double AliasPenalty = 0.05;
 
-        // Penalty against the closest of a name's spellings or its aliases; an alias that cleans to nothing would match an untagged file
-        public void AddStringToClosest(string key, string value, IEnumerable<string> names, IEnumerable<string> aliases)
+        // Penalty against the closest of several accepted spellings, such as an artist's name
+        public static double ClosestPenalty(string value, IEnumerable<string> targets)
         {
-            var namePenalty = names.Select(n => StringPenalty(value, n)).DefaultIfEmpty(StringPenalty(value, null)).Min();
-            var aliasPenalty = aliases.Where(a => Clean(a ?? string.Empty).Length > 0)
-                                      .Select(a => Math.Min(1.0, StringPenalty(value, a) + AliasPenalty))
-                                      .DefaultIfEmpty(1.0)
-                                      .Min();
+            return targets.Select(t => StringPenalty(value, t)).DefaultIfEmpty(StringPenalty(value, null)).Min();
+        }
 
-            Add(key, Math.Min(namePenalty, aliasPenalty));
+        // An alias that cleans to nothing would match an untagged file
+        public static bool HasLettersOrDigits(string value)
+        {
+            return Clean(value ?? string.Empty).Length > 0;
         }
 
         private static double StringPenalty(string value, string target)

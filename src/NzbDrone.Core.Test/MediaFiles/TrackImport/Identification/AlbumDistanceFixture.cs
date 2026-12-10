@@ -185,6 +185,146 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Identification
             DistanceCalculator.AlbumReleaseDistance(localTracks, release, mapping).NormalizedDistance().Should().NotBe(0.0);
         }
 
+        private double DistanceWithArtistTag(string artistTag, string releaseArtist = "artist", string albumTag = "album")
+        {
+            _artist.Name = releaseArtist;
+
+            var tracks = GivenTracks(3);
+            var release = GivenAlbumRelease("album", tracks);
+            var localTracks = GivenLocalTracks(tracks, release);
+            var mapping = GivenMapping(localTracks, tracks);
+
+            localTracks.ForEach(t => t.FileTrackInfo.ArtistTitle = artistTag);
+            localTracks.ForEach(t => t.FileTrackInfo.AlbumTitle = albumTag);
+
+            return DistanceCalculator.AlbumReleaseDistance(localTracks, release, mapping).NormalizedDistance();
+        }
+
+        [TestCase("artist;guest")]
+        [TestCase("guest; artist")]
+        [TestCase("artist / guest")]
+        [TestCase("guest, artist")]
+        [TestCase("artist & guest")]
+        [TestCase("artist feat. guest")]
+        [TestCase("artist ft. guest")]
+        [TestCase("artist featuring guest")]
+        public void should_score_a_tag_crediting_several_artists_closer_than_the_same_text_as_one_name(string artistTag)
+        {
+            var runTogether = new string(artistTag.Where(char.IsLetterOrDigit).ToArray());
+
+            DistanceWithArtistTag(artistTag).Should().BeLessThan(DistanceWithArtistTag(runTogether));
+            DistanceWithArtistTag(artistTag).Should().BeLessThan(DistanceWithArtistTag(artistTag, "other band"));
+        }
+
+        [TestCase("Artist & Band", "Artist & Band", "Band")]
+        [TestCase("Artist/Band", "Artist/Band", "Band")]
+        [TestCase("Artist, Band & Orchestra", "Artist, Band & Orchestra", "Orchestra")]
+        [TestCase("Artist & the Band", "Artist and the Band", "the Band")]
+        [TestCase("Tia & Lu", "Tia and Lu", "Lu")]
+        [TestCase("Artist & Band", "Artist & The Band", "Band")]
+        [TestCase("Tia & Lu", "The Tia & Lu", "Tia")]
+        [TestCase("Band Feat; Other Artist", "Band Feat", "Band")]
+        [TestCase("Band Feat;Other Artist", "Band Feat", "Band")]
+        [TestCase("Band Feat/Other Artist", "Band Feat", "Band")]
+        [TestCase("Band Feat, Other Artist", "Band Feat", "Band")]
+        [TestCase("Tia and Lu", "Tia & Lu", "Lu")]
+        public void should_rank_the_whole_credit_above_one_of_its_artists(string artistTag, string wholeCredit, string oneArtist)
+        {
+            DistanceWithArtistTag(artistTag, wholeCredit).Should().BeLessThan(DistanceWithArtistTag(artistTag, oneArtist));
+        }
+
+        [Test]
+        public void should_rank_the_credit_as_written_above_its_and_spelling()
+        {
+            DistanceWithArtistTag("Tia & Lu", "Tia & Lu").Should().BeLessThan(DistanceWithArtistTag("Tia & Lu", "Tia and Lu"));
+        }
+
+        [TestCase("artist feat. guest", "guest")]
+        [TestCase("artist ft guest", "guest")]
+        [TestCase("artist featuring guest", "guest")]
+        [TestCase("artist (feat. guest & other)", "other")]
+        [TestCase("artist feat.guest & other", "other")]
+        [TestCase("artist [ft. guest, other]", "other")]
+        public void should_rank_the_main_artist_above_a_featured_guest(string artistTag, string guest)
+        {
+            DistanceWithArtistTag(artistTag, "artist").Should().BeLessThan(DistanceWithArtistTag(artistTag, guest));
+        }
+
+        [Test]
+        public void should_keep_a_co_artist_listed_after_a_bracketed_guest()
+        {
+            const string artistTag = "artist (feat. guest) & band";
+
+            DistanceWithArtistTag(artistTag, "band").Should().Be(DistanceWithArtistTag(artistTag, "artist"));
+        }
+
+        [TestCase("artist;feat. guest", "artist feat. guest")]
+        [TestCase("artist,ft guest", "artist ft guest")]
+        [TestCase("artist/ft. guest", "artist ft. guest")]
+        public void should_leave_out_a_featured_guest_listed_after_a_separator(string artistTag, string spacedTag)
+        {
+            DistanceWithArtistTag(artistTag, "guest").Should().Be(DistanceWithArtistTag(spacedTag, "guest"));
+        }
+
+        [TestCase("Artist & Band")]
+        [TestCase("Artist/Band")]
+        [TestCase("Artist, Band & Orchestra")]
+        [TestCase("Band Feat")]
+        public void should_match_an_artist_whose_name_contains_a_separator(string name)
+        {
+            DistanceWithArtistTag(name, name).Should().Be(0.0);
+        }
+
+        [Test]
+        public void should_still_match_a_name_written_without_its_ampersand()
+        {
+            DistanceWithArtistTag("Tia & Lu", "TiaLu").Should().Be(0.0);
+        }
+
+        [TestCase("guest;other guest")]
+        [TestCase("guest & other guest")]
+        public void should_still_penalise_a_list_that_names_another_artist(string artistTag)
+        {
+            DistanceWithArtistTag(artistTag).Should().NotBe(0.0);
+        }
+
+        [TestCase("https://example.com")]
+        [TestCase("www.example.com")]
+        [TestCase("example.net")]
+        [TestCase("http://example.org/")]
+        [TestCase(" example.com ")]
+        [TestCase("example.com/album")]
+        [TestCase("https://example.com/?a=1&b=2")]
+        [TestCase("www.example.com?ref=1&id=2")]
+        public void should_not_score_a_web_address_in_the_artist_tag(string artistTag)
+        {
+            DistanceWithArtistTag(artistTag, "other band").Should().Be(0.0);
+        }
+
+        [Test]
+        public void should_score_a_web_address_when_the_artist_is_named_like_one()
+        {
+            DistanceWithArtistTag("example.com", "example.com", "other album").Should().Be(DistanceWithArtistTag("artist", "artist", "other album"));
+        }
+
+        [TestCase("artist - www.example.com")]
+        [TestCase("artist @ example.net/")]
+        [TestCase("artist | example.ru")]
+        [TestCase("www.example.com;artist")]
+        [TestCase("www.example.com?ref=1;artist")]
+        public void should_still_score_a_name_followed_by_a_web_address(string artistTag)
+        {
+            DistanceWithArtistTag(artistTag).Should().BeLessThan(DistanceWithArtistTag(artistTag, "other band"));
+        }
+
+        [TestCase("d.j.name")]
+        [TestCase("M.C. Other")]
+        [TestCase("")]
+        public void should_still_penalise_an_artist_tag_that_is_not_a_web_address(string artistTag)
+        {
+            DistanceWithArtistTag(artistTag).Should().NotBe(0.0);
+        }
+
         [Test]
         public void test_comp_track_artists_match()
         {

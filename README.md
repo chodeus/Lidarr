@@ -160,6 +160,8 @@
   - A release type in the title, such as `[Single]`, stops the move when the other album's type is further from it. Without one, a release doesn't move to a smaller type, such as from an album to a single, nor from a single, EP or album to a broadcast or an album of type Other. Two same-title albums from the same year stay as they were.
 - **Manual import rows decided with their edits** — branch [`fix/manual-import-row-values`](https://github.com/chodeus/Lidarr/tree/fix/manual-import-row-values), builds on `image/import-grab-title`, not submitted
   - In the manual import dialog, a row's rejections now follow an edit to its quality, release group or flags, as its Custom Formats already did. The import saves the flags each track carries, so a download row keeps the flags chosen for it. An automatic import also gives the grab's title and flags to a file of the download already inside the artist folder that has no saved row.
+- **A custom format id that no longer exists returns 404** — branch [`fix/customformat-missing-404`](https://github.com/chodeus/Lidarr/tree/fix/customformat-missing-404), not submitted
+  - Asking the API for a custom format that was deleted, or naming one in a bulk edit, returns 404 as other resources do, instead of a 500 error and a Fatal entry in the log.
 
 ## How the build works
 

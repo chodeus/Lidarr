@@ -174,7 +174,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
             Subject.Handle(new ApplicationStartedEvent());
 
             AlbumArtistCreditLookup.Guests(new Album { Id = 4 }).Should().Be("Guest One");
-            AlbumArtistCreditLookup.AlbumArtistTag(new Album { Id = 4 }, "Artist Name").Should().Be("Artist Name & Guest One");
+            AlbumArtistCreditLookup.FullCredit(new Album { Id = 4 }, "Artist Name").Should().Be("Artist Name & Guest One");
         }
     }
 }

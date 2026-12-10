@@ -29,7 +29,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
         public void should_return_no_guests_until_configured()
         {
             AlbumArtistCreditLookup.Guests(_album).Should().BeEmpty();
-            AlbumArtistCreditLookup.AlbumArtistTag(_album, "Artist Name").Should().Be("Artist Name");
+            AlbumArtistCreditLookup.FullCredit(_album, "Artist Name").Should().Be("Artist Name");
         }
 
         [Test]
@@ -53,7 +53,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
         {
             GivenCredit(false);
 
-            AlbumArtistCreditLookup.AlbumArtistTag(_album, "Artist Name").Should().Be("Artist Name");
+            AlbumArtistCreditLookup.FullCredit(_album, "Artist Name").Should().Be("Artist Name");
         }
 
         [Test]
@@ -61,9 +61,9 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
         {
             GivenCredit(true);
 
-            AlbumArtistCreditLookup.AlbumArtistTag(_album, "Artist Name").Should().Be("Artist Name, Guest Name & Other");
-            var albumArtistTag = AlbumArtistCreditLookup.AlbumArtistTag(_album, "Artist Name");
-            AlbumArtistCreditLookup.TrackArtistTag(albumArtistTag, _primary, _primary.Id).Should().Be("Artist Name, Guest Name & Other");
+            AlbumArtistCreditLookup.FullCredit(_album, "Artist Name").Should().Be("Artist Name, Guest Name & Other");
+            var fullCredit = AlbumArtistCreditLookup.FullCredit(_album, "Artist Name");
+            AlbumArtistCreditLookup.TrackArtistTag(fullCredit, _primary, _primary.Id).Should().Be("Artist Name, Guest Name & Other");
         }
 
         [Test]
@@ -71,7 +71,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
         {
             GivenCredit(true);
 
-            AlbumArtistCreditLookup.AlbumArtistTag(new Album { Id = 6 }, "Artist Name").Should().Be("Artist Name");
+            AlbumArtistCreditLookup.FullCredit(new Album { Id = 6 }, "Artist Name").Should().Be("Artist Name");
         }
 
         [Test]
@@ -79,7 +79,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
         {
             GivenCredit(true);
 
-            AlbumArtistCreditLookup.TrackArtistTag(AlbumArtistCreditLookup.AlbumArtistTag(_album, "Artist Name"), _guest, _primary.Id).Should().Be("Guest Name");
+            AlbumArtistCreditLookup.TrackArtistTag(AlbumArtistCreditLookup.FullCredit(_album, "Artist Name"), _guest, _primary.Id).Should().Be("Guest Name");
         }
     }
 }

@@ -25,8 +25,8 @@ namespace NzbDrone.Core.Music.ArtistCredits
             return album?.Id > 0 ? _source.Find(album.Id)?.Guests ?? string.Empty : string.Empty;
         }
 
-        /// <summary>The album artist tag: the full credit when that option is on and a credit is stored.</summary>
-        public static string AlbumArtistTag(Album album, string primaryName)
+        /// <summary>The album's full credit when that option is on and a credit is stored, else the primary name.</summary>
+        public static string FullCredit(Album album, string primaryName)
         {
             var source = _source;
             if (!source.WriteToTags() || !(album?.Id > 0))
@@ -39,10 +39,10 @@ namespace NzbDrone.Core.Music.ArtistCredits
             return string.IsNullOrWhiteSpace(credit) ? primaryName : credit;
         }
 
-        /// <summary>The track artist tag: the album artist tag only for tracks by the album's own artist, so a guest's track keeps its artist.</summary>
-        public static string TrackArtistTag(string albumArtistTag, ArtistMetadata trackArtist, int albumArtistMetadataId)
+        /// <summary>The track artist tag: the full credit only for tracks by the album's own artist, so a guest's track keeps its artist.</summary>
+        public static string TrackArtistTag(string fullCredit, ArtistMetadata trackArtist, int albumArtistMetadataId)
         {
-            return trackArtist.Id == albumArtistMetadataId ? albumArtistTag : trackArtist.Name;
+            return trackArtist.Id == albumArtistMetadataId ? fullCredit : trackArtist.Name;
         }
 
         private class Source

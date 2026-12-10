@@ -4,21 +4,29 @@ using System.Linq;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
+using NzbDrone.Core.Configuration;
+using NzbDrone.Core.Datastore;
 using NzbDrone.Core.ImportLists.Exclusions;
+using NzbDrone.Core.ImportLists.ImportListItems;
 using NzbDrone.Core.IndexerSearch;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Music.Commands;
+using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Tags;
+using NzbDrone.Core.ThingiProvider.Events;
 
 namespace NzbDrone.Core.ImportLists
 {
-    public class ImportListSyncService : IExecute<ImportListSyncCommand>
+    public class ImportListSyncService : IExecute<ImportListSyncCommand>, IHandleAsync<ProviderDeletedEvent<IImportList>>
     {
         private readonly IImportListFactory _importListFactory;
+        private readonly IImportListStatusService _importListStatusService;
         private readonly IImportListExclusionService _importListExclusionService;
+        private readonly IImportListItemService _importListItemService;
         private readonly IFetchAndParseImportList _listFetcherAndParser;
         private readonly ISearchForNewAlbum _albumSearchService;
         private readonly ISearchForNewArtist _artistSearchService;
@@ -27,11 +35,15 @@ namespace NzbDrone.Core.ImportLists
         private readonly IAddArtistService _addArtistService;
         private readonly IAddAlbumService _addAlbumService;
         private readonly IEventAggregator _eventAggregator;
+        private readonly ITagService _tagService;
         private readonly IManageCommandQueue _commandQueueManager;
+        private readonly IConfigService _configService;
         private readonly Logger _logger;
 
         public ImportListSyncService(IImportListFactory importListFactory,
+                                     IImportListStatusService importListStatusService,
                                      IImportListExclusionService importListExclusionService,
+                                     IImportListItemService importListItemService,
                                      IFetchAndParseImportList listFetcherAndParser,
                                      ISearchForNewAlbum albumSearchService,
                                      ISearchForNewArtist artistSearchService,
@@ -41,10 +53,14 @@ namespace NzbDrone.Core.ImportLists
                                      IAddAlbumService addAlbumService,
                                      IEventAggregator eventAggregator,
                                      IManageCommandQueue commandQueueManager,
+                                     IConfigService configService,
+                                     ITagService tagService,
                                      Logger logger)
         {
             _importListFactory = importListFactory;
+            _importListStatusService = importListStatusService;
             _importListExclusionService = importListExclusionService;
+            _importListItemService = importListItemService;
             _listFetcherAndParser = listFetcherAndParser;
             _albumSearchService = albumSearchService;
             _artistSearchService = artistSearchService;
@@ -54,7 +70,46 @@ namespace NzbDrone.Core.ImportLists
             _addAlbumService = addAlbumService;
             _eventAggregator = eventAggregator;
             _commandQueueManager = commandQueueManager;
+            _configService = configService;
+            _tagService = tagService;
             _logger = logger;
+        }
+
+        // The lists with a pending clean, or none unless every list synced and none is failing
+        // Null when a list failed or never synced, since its stored items can't be trusted
+        private List<int> ListsWithAPendingClean(List<IImportList> lists)
+        {
+            var pending = new List<int>();
+
+            foreach (var list in lists)
+            {
+                var status = _importListStatusService.GetListStatus(list.Definition.Id);
+
+                if (status.DisabledTill.HasValue)
+                {
+                    // list failed the last time it was synced.
+                    return null;
+                }
+
+                if (!status.LastInfoSync.HasValue)
+                {
+                    // list has never been synced.
+                    return null;
+                }
+
+                if (status.MostRecentFailure > status.LastInfoSync)
+                {
+                    // list failed since its last sync but isn't disabled, as during the startup grace period
+                    return null;
+                }
+
+                if (status.HasRemovedItemSinceLastClean)
+                {
+                    pending.Add(list.Definition.Id);
+                }
+            }
+
+            return pending;
         }
 
         private List<Album> SyncAll()
@@ -70,7 +125,11 @@ namespace NzbDrone.Core.ImportLists
 
             var listItems = _listFetcherAndParser.Fetch().ToList();
 
-            return ProcessListItems(listItems);
+            var processed = ProcessAndStoreMappedArtists(listItems);
+
+            TryCleanLibrary();
+
+            return processed;
         }
 
         private List<Album> SyncList(ImportListDefinition definition)
@@ -79,7 +138,23 @@ namespace NzbDrone.Core.ImportLists
 
             var listItems = _listFetcherAndParser.FetchSingleList(definition).ToList();
 
-            return ProcessListItems(listItems);
+            var processed = ProcessAndStoreMappedArtists(listItems);
+
+            TryCleanLibrary();
+
+            return processed;
+        }
+
+        // Processing maps each item to its artist in place; the stored items keep that artist id for the clean
+        private List<Album> ProcessAndStoreMappedArtists(List<ImportListItemInfo> listItems)
+        {
+            var keys = listItems.Select(ImportListItemService.KeyOf).ToList();
+
+            var processed = ProcessListItems(listItems);
+
+            _importListItemService.StoreMappedArtistIds(keys.Zip(listItems, (key, item) => (key, item.ArtistMusicBrainzId)).ToList());
+
+            return processed;
         }
 
         private List<Album> ProcessListItems(List<ImportListItemInfo> items)
@@ -344,6 +419,141 @@ namespace NzbDrone.Core.ImportLists
             var processed = message.DefinitionId.HasValue ? SyncList(_importListFactory.Get(message.DefinitionId.Value)) : SyncAll();
 
             _eventAggregator.PublishEvent(new ImportListSyncCompleteEvent(processed));
+        }
+
+        private void TryCleanLibrary(int? deletedListId = null)
+        {
+            if (_configService.ListSyncLevel == ListSyncLevelType.Disabled)
+            {
+                return;
+            }
+
+            var lists = _importListFactory.AutomaticAddEnabled(false);
+            var pending = ListsWithAPendingClean(lists);
+
+            // A deleted list is a removal too, but with no list left every artist would look unlisted
+            if (pending != null && (pending.Any() || (deletedListId.HasValue && lists.Any())))
+            {
+                CleanLibrary(pending, deletedListId);
+            }
+        }
+
+        private void CleanLibrary(List<int> pendingListIds, int? deletedListId)
+        {
+            if (_configService.ListSyncLevel == ListSyncLevelType.Disabled)
+            {
+                return;
+            }
+
+            if (_configService.ListSyncLevel == ListSyncLevelType.KeepAndTag && _tagService.All().None(t => t.Id == _configService.ListSyncTag))
+            {
+                _logger.Warn("Not cleaning the library: the tag set for Clean Library Level no longer exists");
+                return;
+            }
+
+            var artistsToUpdate = new List<Artist>();
+
+            // The deleted list's items may not be removed yet when its deletion triggers this clean
+            var allListItems = _importListItemService.All().Where(i => i.ImportListId != deletedListId).ToList();
+
+            var listArtistIds = allListItems.SelectMany(l => new[] { l.ArtistMusicBrainzId, l.MappedArtistMusicBrainzId }).Where(x => x.IsNotNullOrWhiteSpace()).ToHashSet();
+            var listArtistNames = allListItems.Where(l => l.Artist.IsNotNullOrWhiteSpace()).Select(l => l.Artist.CleanArtistName()).ToHashSet();
+            var listAlbumIds = allListItems.Select(l => l.AlbumMusicBrainzId).Where(x => x.IsNotNullOrWhiteSpace()).Distinct().ToList();
+
+            // An album list keeps the artist of any listed album, including one listed by a former ID
+            var listedAlbums = _albumService.FindById(listAlbumIds);
+            var unmatchedAlbumIds = listAlbumIds.Except(listedAlbums.Select(a => a.ForeignAlbumId)).ToHashSet();
+
+            if (unmatchedAlbumIds.Any())
+            {
+                listedAlbums.AddRange(_albumService.GetAllAlbums().Where(a => a.OldForeignAlbumIds.Any(unmatchedAlbumIds.Contains)));
+            }
+
+            var artistsWithListedAlbums = listedAlbums.Select(a => a.ArtistMetadataId).ToHashSet();
+            var listedAlbumIds = listedAlbums.SelectMany(a => a.OldForeignAlbumIds.Append(a.ForeignAlbumId)).ToHashSet();
+
+            // Fail closed: an item tied to no artist by id or by an album in the library would leave its artist matched by name alone.
+            // Only lists that still sync count, since nothing refreshes the items of one whose automatic add is off
+            var syncedListIds = _importListFactory.AutomaticAddEnabled(false).Select(l => l.Definition.Id).ToHashSet();
+            var unresolved = allListItems.Where(l => syncedListIds.Contains(l.ImportListId) &&
+                                                     l.ArtistMusicBrainzId.IsNullOrWhiteSpace() &&
+                                                     l.MappedArtistMusicBrainzId.IsNullOrWhiteSpace() &&
+                                                     (l.AlbumMusicBrainzId.IsNullOrWhiteSpace() || !listedAlbumIds.Contains(l.AlbumMusicBrainzId)))
+                                         .ToList();
+
+            if (unresolved.Any())
+            {
+                _logger.Warn("Not cleaning the library: {0} list items aren't matched to an artist, such as {1}", unresolved.Count, unresolved.First());
+                return;
+            }
+
+            var artistsInLibrary = _artistService.GetAllArtists();
+
+            foreach (var artist in artistsInLibrary)
+            {
+                var artistExists = listArtistIds.Contains(artist.ForeignArtistId) ||
+                                   artist.Metadata.Value.OldForeignArtistIds.Any(listArtistIds.Contains) ||
+                                   listArtistNames.Contains(artist.CleanName) ||
+                                   artistsWithListedAlbums.Contains(artist.ArtistMetadataId);
+
+                if (!artistExists)
+                {
+                    switch (_configService.ListSyncLevel)
+                    {
+                        case ListSyncLevelType.LogOnly:
+                            _logger.Info("{0} was in your library, but not found in your lists --> You might want to unmonitor or remove it", artist);
+                            break;
+                        case ListSyncLevelType.KeepAndUnmonitor when artist.Monitored:
+                            _logger.Info("{0} was in your library, but not found in your lists --> Keeping in library but unmonitoring it", artist);
+                            artistsToUpdate.Add(artist);
+                            break;
+                        case ListSyncLevelType.KeepAndTag when !artist.Tags.Contains(_configService.ListSyncTag):
+                            _logger.Info("{0} was in your library, but not found in your lists --> Keeping in library but tagging it", artist);
+                            artistsToUpdate.Add(artist);
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+
+            // Read again just before writing, so an edit made while the lists were compared isn't overwritten
+            var fresh = artistsToUpdate.Select(a => FindArtist(a.Id)).Where(a => a != null && ApplyCleanLevel(a)).ToList();
+
+            _artistService.UpdateArtists(fresh, true);
+            _importListStatusService.MarkListsAsCleaned(pendingListIds);
+        }
+
+        private Artist FindArtist(int artistId)
+        {
+            try
+            {
+                return _artistService.GetArtist(artistId);
+            }
+            catch (ModelNotFoundException)
+            {
+                return null;
+            }
+        }
+
+        private bool ApplyCleanLevel(Artist artist)
+        {
+            switch (_configService.ListSyncLevel)
+            {
+                case ListSyncLevelType.KeepAndUnmonitor when artist.Monitored:
+                    artist.Monitored = false;
+                    return true;
+                case ListSyncLevelType.KeepAndTag when !artist.Tags.Contains(_configService.ListSyncTag):
+                    artist.Tags.Add(_configService.ListSyncTag);
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public void HandleAsync(ProviderDeletedEvent<IImportList> message)
+        {
+            TryCleanLibrary(message.ProviderId);
         }
     }
 }

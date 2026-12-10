@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using NLog;
 using NzbDrone.Common.TPL;
+using NzbDrone.Core.ImportLists.ImportListItems;
 using NzbDrone.Core.Parser.Model;
 
 namespace NzbDrone.Core.ImportLists
@@ -18,12 +19,14 @@ namespace NzbDrone.Core.ImportLists
     {
         private readonly IImportListFactory _importListFactory;
         private readonly IImportListStatusService _importListStatusService;
+        private readonly IImportListItemService _importListItemService;
         private readonly Logger _logger;
 
-        public FetchAndParseImportListService(IImportListFactory importListFactory, IImportListStatusService importListStatusService, Logger logger)
+        public FetchAndParseImportListService(IImportListFactory importListFactory, IImportListStatusService importListStatusService, IImportListItemService importListItemService, Logger logger)
         {
             _importListFactory = importListFactory;
             _importListStatusService = importListStatusService;
+            _importListItemService = importListItemService;
             _logger = logger;
         }
 
@@ -64,6 +67,7 @@ namespace NzbDrone.Core.ImportLists
                      {
                          try
                          {
+                             var failureBefore = _importListStatusService.GetListStatus(importList.Definition.Id).MostRecentFailure;
                              var importListReports = importListLocal.Fetch();
 
                              lock (result)
@@ -71,9 +75,8 @@ namespace NzbDrone.Core.ImportLists
                                  _logger.Debug("Found {0} reports from {1} ({2})", importListReports.Count, importList.Name, importListLocal.Definition.Name);
 
                                  result.AddRange(importListReports);
+                                 StoreItems(importList, importListReports, failureBefore);
                              }
-
-                             _importListStatusService.UpdateListSyncStatus(importList.Definition.Id);
                          }
                          catch (Exception e)
                          {
@@ -114,6 +117,7 @@ namespace NzbDrone.Core.ImportLists
             {
                 try
                 {
+                    var failureBefore = _importListStatusService.GetListStatus(importList.Definition.Id).MostRecentFailure;
                     var importListReports = importListLocal.Fetch();
 
                     lock (result)
@@ -121,9 +125,8 @@ namespace NzbDrone.Core.ImportLists
                         _logger.Debug("Found {0} reports from {1} ({2})", importListReports.Count, importList.Name, importListLocal.Definition.Name);
 
                         result.AddRange(importListReports);
+                        StoreItems(importList, importListReports, failureBefore);
                     }
-
-                    _importListStatusService.UpdateListSyncStatus(importList.Definition.Id);
                 }
                 catch (Exception e)
                 {
@@ -138,6 +141,32 @@ namespace NzbDrone.Core.ImportLists
             result = result.DistinctBy(r => new { r.Artist, r.Album, r.ArtistMusicBrainzId, r.AlbumMusicBrainzId }).ToList();
 
             return result;
+        }
+
+        private void StoreItems(IImportList importList, IList<ImportListItemInfo> importListReports, DateTime? failureBefore)
+        {
+            // Deleted while its fetch ran: storing would bring back its items and status after the delete removed them
+            if (_importListFactory.Find(importList.Definition.Id) == null)
+            {
+                _logger.Debug("Import List {0} was deleted during its sync, not storing its items", importList.Definition.Name);
+                return;
+            }
+
+            // As in Sonarr, a failed fetch leaves the last sync alone, so the clean can't trust the list's old items
+            if (FetchFailed(importList.Definition.Id, failureBefore))
+            {
+                return;
+            }
+
+            var removed = _importListItemService.SyncItemsForList(importListReports.ToList(), importList.Definition.Id);
+
+            _importListStatusService.UpdateListSyncStatus(importList.Definition.Id, removed > 0);
+        }
+
+        // Lists catch their own errors and record them on the status instead of throwing
+        private bool FetchFailed(int importListId, DateTime? failureBefore)
+        {
+            return _importListStatusService.GetListStatus(importListId).MostRecentFailure != failureBefore;
         }
     }
 }

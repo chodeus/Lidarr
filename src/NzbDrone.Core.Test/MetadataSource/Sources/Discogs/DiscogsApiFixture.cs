@@ -99,6 +99,21 @@ namespace NzbDrone.Core.Test.MetadataSource.Sources.Discogs
         }
 
         [Test]
+        public void an_answer_without_an_id_means_discogs_is_unavailable()
+        {
+            const string unnamed = "{\"name\":\"Placeholder Artist\",\"artists\":[{\"id\":3,\"name\":\"Placeholder Artist\"}]}";
+            GivenResponse<DiscogsArtistResource>(HttpStatusCode.OK, r => unnamed);
+            GivenResponse<DiscogsMasterResource>(HttpStatusCode.OK, r => unnamed);
+            GivenResponse<DiscogsReleaseResource>(HttpStatusCode.OK, r => unnamed);
+
+            Assert.Throws<MetadataSourceUnavailableException>(() => Subject.GetArtist(3, Token));
+            Assert.Throws<MetadataSourceUnavailableException>(() => Subject.GetMaster(4, Token));
+            Assert.Throws<MetadataSourceUnavailableException>(() => Subject.GetRelease(5, Token));
+
+            Mocker.GetMock<IDiscogsCache>().Invocations.Where(i => i.Method.Name == nameof(IDiscogsCache.Set)).Should().BeEmpty();
+        }
+
+        [Test]
         public void a_failed_request_means_discogs_is_unavailable()
         {
             Mocker.GetMock<IHttpClient>()
@@ -175,6 +190,102 @@ namespace NzbDrone.Core.Test.MetadataSource.Sources.Discogs
 
             _requests.Should().HaveCount(2);
             VerifyPause(TimeSpan.FromSeconds(60));
+        }
+
+        [Test]
+        public void a_cached_release_is_not_asked_again()
+        {
+            var cached = new DiscogsReleaseResource { Id = 1 };
+            Mocker.GetMock<IDiscogsCache>().Setup(c => c.TryGet("releases/1", out cached)).Returns(true);
+
+            Subject.GetRelease(1, Token).Should().BeSameAs(cached);
+
+            _requests.Should().BeEmpty();
+        }
+
+        [Test]
+        public void a_fetched_release_is_cached_for_a_month()
+        {
+            GivenResponse<DiscogsReleaseResource>(HttpStatusCode.OK, r => CreditedRelease);
+
+            Subject.GetRelease(1, Token);
+
+            Mocker.GetMock<IDiscogsCache>().Verify(c => c.Set("releases/1", It.Is<DiscogsReleaseResource>(r => r.Id == 1), TimeSpan.FromDays(30)), Times.Once());
+        }
+
+        [Test]
+        public void a_not_found_or_an_outage_is_never_cached()
+        {
+            GivenResponse<DiscogsReleaseResource>(HttpStatusCode.NotFound, r => "{\"message\":\"Release not found.\"}");
+            Subject.GetRelease(1, Token);
+
+            GivenResponse<DiscogsReleaseResource>(HttpStatusCode.InternalServerError, r => "{\"message\":\"placeholder\"}");
+            Assert.Throws<MetadataSourceUnavailableException>(() => Subject.GetRelease(2, Token));
+
+            Mocker.GetMock<IDiscogsCache>().Verify(c => c.Set(It.IsAny<string>(), It.IsAny<DiscogsReleaseResource>(), It.IsAny<TimeSpan>()), Times.Never());
+        }
+
+        [Test]
+        public void own_releases_and_bootlegs_are_cached_apart_for_a_week()
+        {
+            GivenResponse<DiscogsArtistReleasesPageResource>(HttpStatusCode.OK, r => Releases(1, "Main:1", "UnofficialRelease:2"));
+
+            Subject.GetArtistOwnReleases(3, Token);
+            Subject.GetArtistBootlegs(3, Token);
+
+            Mocker.GetMock<IDiscogsCache>().Verify(c => c.Set("artists/3/releases", It.Is<List<DiscogsArtistReleaseResource>>(l => l.Single().Id == 1), TimeSpan.FromDays(7)), Times.Once());
+            Mocker.GetMock<IDiscogsCache>().Verify(c => c.Set("artists/3/releases#bootlegs", It.Is<List<DiscogsArtistReleaseResource>>(l => l.Single().Id == 2), TimeSpan.FromDays(7)), Times.Once());
+        }
+
+        [Test]
+        public void artists_masters_and_versions_are_cached_under_their_own_keys()
+        {
+            GivenResponse<DiscogsArtistResource>(HttpStatusCode.OK, r => "{\"id\":3,\"name\":\"Placeholder Artist\"}");
+            GivenResponse<DiscogsMasterResource>(HttpStatusCode.OK, r => "{\"id\":4,\"artists\":[{\"id\":3,\"name\":\"Placeholder Artist\"}]}");
+            GivenResponse<DiscogsVersionsPageResource>(HttpStatusCode.OK, r => "{\"pagination\":{\"page\":1,\"pages\":1},\"versions\":[{\"id\":5}]}");
+
+            Subject.GetArtist(3, Token);
+            Subject.GetMaster(4, Token);
+            Subject.GetMasterVersions(4, Token);
+
+            Mocker.GetMock<IDiscogsCache>().Verify(c => c.Set("artists/3", It.Is<DiscogsArtistResource>(a => a.Id == 3), TimeSpan.FromDays(7)), Times.Once());
+            Mocker.GetMock<IDiscogsCache>().Verify(c => c.Set("masters/4", It.Is<DiscogsMasterResource>(m => m.Id == 4), TimeSpan.FromDays(30)), Times.Once());
+            Mocker.GetMock<IDiscogsCache>().Verify(c => c.Set("masters/4/versions", It.Is<List<DiscogsVersionResource>>(l => l.Single().Id == 5), TimeSpan.FromDays(7)), Times.Once());
+        }
+
+        [Test]
+        public void searches_are_not_cached()
+        {
+            GivenResponse<DiscogsSearchPageResource>(HttpStatusCode.OK, r => "{\"results\":[{\"id\":3}]}");
+
+            Subject.Search("artist", "placeholder", null, 5, Token).Should().ContainSingle();
+
+            Mocker.GetMock<IDiscogsCache>().Invocations.Should().BeEmpty();
+        }
+
+        [TestCase("")]
+        [TestCase("\"pagination\":{},")]
+        [TestCase("\"pagination\":{\"page\":1,\"pages\":null},")]
+        public void a_list_page_without_a_page_count_means_discogs_is_unavailable(string pagination)
+        {
+            GivenResponse<DiscogsArtistReleasesPageResource>(HttpStatusCode.OK, r => "{" + pagination + "\"releases\":[{\"id\":1,\"role\":\"Main\"}]}");
+            GivenResponse<DiscogsVersionsPageResource>(HttpStatusCode.OK, r => "{" + pagination + "\"versions\":[{\"id\":5}]}");
+
+            Assert.Throws<MetadataSourceUnavailableException>(() => Subject.GetArtistOwnReleases(3, Token));
+            Assert.Throws<MetadataSourceUnavailableException>(() => Subject.GetArtistBootlegs(3, Token));
+            Assert.Throws<MetadataSourceUnavailableException>(() => Subject.GetMasterVersions(4, Token));
+
+            Mocker.GetMock<IDiscogsCache>().Invocations.Where(i => i.Method.Name == nameof(IDiscogsCache.Set)).Should().BeEmpty();
+        }
+
+        [Test]
+        public void a_list_of_no_pages_is_cached_empty()
+        {
+            GivenResponse<DiscogsVersionsPageResource>(HttpStatusCode.OK, r => "{\"pagination\":{\"page\":1,\"pages\":0},\"versions\":[]}");
+
+            Subject.GetMasterVersions(4, Token).Should().BeEmpty();
+
+            Mocker.GetMock<IDiscogsCache>().Verify(c => c.Set("masters/4/versions", It.Is<List<DiscogsVersionResource>>(l => l.Count == 0), TimeSpan.FromDays(7)), Times.Once());
         }
 
         [Test]

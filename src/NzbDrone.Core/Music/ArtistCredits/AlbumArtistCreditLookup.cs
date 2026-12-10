@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using NzbDrone.Common.Extensions;
 
 namespace NzbDrone.Core.Music.ArtistCredits
 {
@@ -25,24 +27,21 @@ namespace NzbDrone.Core.Music.ArtistCredits
             return album?.Id > 0 ? _source.Find(album.Id)?.Guests ?? string.Empty : string.Empty;
         }
 
-        /// <summary>The album's full credit when that option is on and a credit is stored, else the primary name.</summary>
-        public static string FullCredit(Album album, string primaryName)
+        /// <summary>The track's own credit from MusicBrainz when that option is on and it is stored, else the track artist's name.</summary>
+        public static string TrackArtistTag(Album album, Track track, string trackArtistName)
         {
             var source = _source;
             if (!source.WriteToTags() || !(album?.Id > 0))
             {
-                return primaryName;
+                return trackArtistName;
             }
 
-            var credit = source.Find(album.Id)?.Credit;
+            // A re-entered tracklist gets new track ids but keeps its recordings
+            var tracks = source.Find(album.Id)?.Tracks;
+            var credit = (tracks?.FirstOrDefault(t => t.ForeignTrackId == track.ForeignTrackId)
+                ?? tracks?.FirstOrDefault(t => track.ForeignRecordingId.IsNotNullOrWhiteSpace() && t.ForeignRecordingId == track.ForeignRecordingId))?.Credit;
 
-            return string.IsNullOrWhiteSpace(credit) ? primaryName : credit;
-        }
-
-        /// <summary>The track artist tag: the full credit only for tracks by the album's own artist, so a guest's track keeps its artist.</summary>
-        public static string TrackArtistTag(string fullCredit, ArtistMetadata trackArtist, int albumArtistMetadataId)
-        {
-            return trackArtist.Id == albumArtistMetadataId ? fullCredit : trackArtist.Name;
+            return string.IsNullOrWhiteSpace(credit) ? trackArtistName : credit;
         }
 
         private class Source

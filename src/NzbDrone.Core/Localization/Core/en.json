@@ -533,7 +533,7 @@
   "Formats": "Formats",
   "FreeSpace": "Free Space",
   "FullArtistCredits": "Write Full Artist Credits",
-  "FullArtistCreditsHelpText": "Write the album's full artist credit, such as 'Artist, Guest & Other', to the artist tag of tracks by the album's own artist, when audio tags are written. The album artist tag keeps the album's artist. Credits are fetched in the background; files tagged before their credit arrives keep their tags until retagged.",
+  "FullArtistCreditsHelpText": "Write each track's own artist credit from MusicBrainz, such as 'Artist feat. Guest', to its artist tag when audio tags are written. The album artist tag keeps the album's artist. Credits are fetched in the background; files tagged before their credit arrives keep their tags until retagged.",
   "FutureAlbums": "Future Albums",
   "FutureAlbumsData": "Monitor albums currently in the database that have a release date in the future.",
   "FutureDays": "Future Days",

@@ -17,6 +17,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
     {
         private readonly string _testdir = Path.Combine(TestContext.CurrentContext.TestDirectory, "Files", "Media");
         private string _copiedFile;
+        private AlbumArtistCredit _credit;
 
         [SetUp]
         public void Setup()
@@ -56,8 +57,8 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
                 .Build();
             release.Tracks = new List<Track> { track };
 
-            var credit = new AlbumArtistCredit { AlbumId = album.Id, Credit = "Artist Name & Guest Name", Guests = "Guest Name" };
-            AlbumArtistCreditLookup.Configure(id => id == album.Id ? credit : null, () => writeCredits);
+            _credit = new AlbumArtistCredit { AlbumId = album.Id, Credit = "Artist Name & Guest Name", Guests = "Guest Name" };
+            AlbumArtistCreditLookup.Configure(id => id == album.Id ? _credit : null, () => writeCredits);
 
             return Builder<TrackFile>.CreateNew()
                 .With(f => f.Path = _copiedFile)
@@ -68,19 +69,20 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
 
         [TestCase("nin.flac")]
         [TestCase("nin.mp3")]
-        public void should_keep_the_album_artist_and_give_the_full_credit_to_the_track_artist(string filename)
+        public void should_keep_the_album_artist_and_write_the_tracks_own_credit(string filename)
         {
             var file = GivenCreditedTrackfile(filename, true);
+            _credit.Tracks.Add(new TrackArtistCredit { ForeignTrackId = file.Tracks.Value[0].ForeignTrackId, Credit = "Artist Name feat. Guest Name" });
 
             Subject.WriteTags(file, false, true);
 
             var tag = Subject.ReadAudioTag(file.Path);
             tag.AlbumArtists.Should().Equal("Artist Name");
-            tag.Performers.Should().Equal("Artist Name & Guest Name");
+            tag.Performers.Should().Equal("Artist Name feat. Guest Name");
         }
 
         [Test]
-        public void should_keep_the_album_artist_and_the_artist_of_a_guests_track()
+        public void should_write_the_track_artist_until_the_tracks_credit_is_stored()
         {
             var file = GivenCreditedTrackfile("nin.flac", true);
             file.Tracks.Value[0].ArtistMetadata = new ArtistMetadata { Id = 99, Name = "Guest Name" };
@@ -96,12 +98,14 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
         public void should_write_no_credit_when_the_option_is_off()
         {
             var file = GivenCreditedTrackfile("nin.flac", false);
+            file.Tracks.Value[0].ArtistMetadata = new ArtistMetadata { Id = 99, Name = "Guest Name" };
+            _credit.Tracks.Add(new TrackArtistCredit { ForeignTrackId = file.Tracks.Value[0].ForeignTrackId, Credit = "Guest Name feat. Artist Name" });
 
             Subject.WriteTags(file, false, true);
 
             var tag = Subject.ReadAudioTag(file.Path);
             tag.AlbumArtists.Should().Equal("Artist Name");
-            tag.Performers.Should().Equal("Artist Name");
+            tag.Performers.Should().Equal("Guest Name");
         }
     }
 }

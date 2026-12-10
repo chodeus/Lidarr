@@ -409,7 +409,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
         }
 
         [Test]
-        public void should_store_each_track_credit_musicbrainz_gives_the_release()
+        public void should_tag_each_track_with_the_credit_musicbrainz_gives_its_release()
         {
             var proxy = Mocker.Resolve<MusicBrainzArtistCreditProxy>();
             Mocker.GetMock<IMusicBrainzArtistCreditProxy>()
@@ -424,8 +424,9 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
 
             _service.Execute(new RefreshAlbumArtistCreditsCommand());
 
-            Subject.FindByAlbumId(album.Id).Tracks.Select(t => $"{t.ForeignTrackId}/{t.ForeignRecordingId}={t.Credit}")
-                .Should().Equal("track-1/recording-1=Artist Name feat. Credited Guest", "track-2/recording-2=Artist Name", "track-3/recording-3=Credited Guest");
+            AlbumArtistCreditLookup.TrackArtistTag(album, new Track { ForeignTrackId = "track-1", ForeignRecordingId = "recording-1" }, "Primary").Should().Be("Artist Name feat. Credited Guest");
+            AlbumArtistCreditLookup.TrackArtistTag(album, new Track { ForeignTrackId = "re-entered", ForeignRecordingId = "recording-3" }, "Primary").Should().Be("Credited Guest");
+            AlbumArtistCreditLookup.TrackArtistTag(album, new Track { ForeignTrackId = "track-9", ForeignRecordingId = "recording-9" }, "Primary").Should().Be("Primary");
         }
     }
 }

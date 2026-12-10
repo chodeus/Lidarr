@@ -168,13 +168,13 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
         {
             Mocker.GetMock<IAlbumArtistCreditRepository>()
                   .Setup(r => r.FindByAlbumId(4))
-                  .Returns(new AlbumArtistCredit { AlbumId = 4, Credit = "Artist Name & Guest One", Guests = "Guest One" });
+                  .Returns(new AlbumArtistCredit { AlbumId = 4, Credit = "Artist Name & Guest One", Guests = "Guest One", Tracks = new List<TrackArtistCredit> { new TrackArtistCredit { ForeignTrackId = "track-1", Credit = "Artist Name feat. Guest One" } } });
             Mocker.GetMock<IConfigService>().SetupGet(c => c.WriteAlbumArtistCredits).Returns(true);
 
             Subject.Handle(new ApplicationStartedEvent());
 
             AlbumArtistCreditLookup.Guests(new Album { Id = 4 }).Should().Be("Guest One");
-            AlbumArtistCreditLookup.FullCredit(new Album { Id = 4 }, "Artist Name").Should().Be("Artist Name & Guest One");
+            AlbumArtistCreditLookup.TrackArtistTag(new Album { Id = 4 }, new Track { ForeignTrackId = "track-1" }, "Artist Name").Should().Be("Artist Name feat. Guest One");
         }
     }
 }

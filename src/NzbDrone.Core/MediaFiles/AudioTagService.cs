@@ -134,12 +134,10 @@ namespace NzbDrone.Core.MediaFiles
                     }
                 }
 
-                var fullCredit = AlbumArtistCreditLookup.FullCredit(album, albumartist.Name);
-
                 return new AudioTag
                 {
                     Title = track.Title,
-                    Performers = new[] { AlbumArtistCreditLookup.TrackArtistTag(fullCredit, artist, albumartist.ArtistMetadataId) },
+                    Performers = new[] { AlbumArtistCreditLookup.TrackArtistTag(album, track, artist.Name) },
 
                     // Players group albums by this tag: a full credit here becomes an artist of its own
                     AlbumArtists = new[] { albumartist.Name },

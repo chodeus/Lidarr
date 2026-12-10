@@ -13,12 +13,27 @@ namespace NzbDrone.Core.Profiles.Releases
         public HashSet<int> Tags { get; set; }
         public HashSet<int> ExcludedTags { get; set; }
 
+        private int _storedIndexerId;
+
         // Develop's single indexer, kept for plugins and stored for older builds to read
         // Rows set it before the later IndexerIds column, so a read keeps the full list
         public int IndexerId
         {
             get => IndexerIds.FirstOrDefault();
-            set => IndexerIds = value > 0 ? new List<int> { value } : new List<int>();
+            set
+            {
+                _storedIndexerId = value;
+                IndexerIds = value > 0 ? new List<int> { value } : new List<int>();
+            }
+        }
+
+        // After a read: this build stores its first indexer as IndexerId, so any other IndexerId, 0 (every indexer) too, is an older build's
+        public void TakeIndexerSavedByAnOlderBuild()
+        {
+            if (IndexerIds.FirstOrDefault() != _storedIndexerId)
+            {
+                IndexerId = _storedIndexerId;
+            }
         }
 
         public ReleaseProfile()

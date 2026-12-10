@@ -11,6 +11,8 @@ using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
+using NzbDrone.Core.Extras;
+using NzbDrone.Core.Extras.Files;
 using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.Events;
@@ -92,6 +94,16 @@ namespace NzbDrone.Core.Test.MediaFiles
                 .Setup(s => s.GetFilesByAlbum(It.IsAny<int>()))
                 .Returns(new List<TrackFile>());
 
+            Mocker.GetMock<IMediaFileService>()
+                .Setup(s => s.GetFilesWithBasePath(It.IsAny<string>()))
+                .Returns(new List<TrackFile>());
+
+            Mocker.GetMock<IDiskProvider>()
+                .Setup(s => s.GetParentFolder(It.IsAny<string>()))
+                .Returns<string>(p => Path.GetDirectoryName(p));
+
+            Mocker.SetConstant<IReplaceTrackFiles>(Mocker.Resolve<TrackFileReplacementService>());
+
             GivenSavedFiles();
         }
 
@@ -158,6 +170,35 @@ namespace NzbDrone.Core.Test.MediaFiles
 
             Mocker.GetMock<IEventAggregator>()
                 .Verify(v => v.PublishEvent(It.IsAny<TrackImportedEvent>()), Times.Once());
+        }
+
+        // An extras service built against develop throws from ImportTrack, which ImportTrackExtras calls before the save
+        [Test]
+        public void should_still_import_a_track_whose_extras_step_throws_before_the_save()
+        {
+            Mocker.GetMock<IExtraService>()
+                  .Setup(s => s.ImportTrackExtras(It.IsAny<LocalTrack>(), It.IsAny<TrackFile>(), It.IsAny<bool>()))
+                  .Throws(new IOException("disk full"));
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            results.Should().ContainSingle().Which.Result.Should().Be(ImportResultType.Imported);
+            Mocker.GetMock<IEventAggregator>().Verify(v => v.PublishEvent(It.IsAny<TrackImportedEvent>()), Times.Once());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_still_import_a_track_whose_extra_files_fail()
+        {
+            Mocker.GetMock<IExtraService>()
+                  .Setup(s => s.LinkTrackExtras(It.IsAny<IEnumerable<ExtraFile>>(), It.IsAny<TrackFile>()))
+                  .Throws(new IOException("disk full"));
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            results.Should().ContainSingle(r => r.Result == ImportResultType.Imported);
+            Mocker.GetMock<IEventAggregator>().Verify(v => v.PublishEvent(It.IsAny<TrackImportedEvent>()), Times.Once());
+            ExceptionVerification.ExpectedWarns(1);
         }
 
         [Test]
@@ -230,6 +271,305 @@ namespace NzbDrone.Core.Test.MediaFiles
 
             Mocker.GetMock<IMediaFileService>()
                 .Verify(v => v.DeleteMany(It.Is<List<TrackFile>>(l => l.Single() == saved), DeleteMediaFileReason.ManualOverride), Times.Once());
+        }
+
+        private LocalTrack GivenExistingFile(int index = 0, long size = 1000)
+        {
+            var localTrack = _approvedDecisions[index].Item;
+            localTrack.ExistingFile = true;
+            localTrack.Size = size;
+            localTrack.Modified = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            return localTrack;
+        }
+
+        private void GivenLinkedFile(LocalTrack localTrack, long size, List<Track> tracks)
+        {
+            var trackFile = new TrackFile
+            {
+                Id = 7,
+                Path = localTrack.Path.CleanFilePath(),
+                AlbumId = localTrack.Album.Id,
+                Size = size,
+                Modified = localTrack.Modified,
+                Tracks = tracks
+            };
+
+            Mocker.GetMock<IMediaFileService>()
+                .Setup(s => s.GetFileWithPath(trackFile.Path))
+                .Returns(trackFile);
+        }
+
+        [Test]
+        public void should_leave_the_extras_of_a_row_that_could_not_be_deleted()
+        {
+            var localTrack = GivenExistingFile();
+            GivenLinkedFile(localTrack, localTrack.Size + 1, localTrack.Tracks.ToList());
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.Delete(It.IsAny<TrackFile>(), DeleteMediaFileReason.ManualOverride))
+                  .Throws(new InvalidOperationException("database is locked"));
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false);
+
+            results.Should().ContainSingle(r => r.Result == ImportResultType.Skipped);
+            Mocker.GetMock<IExtraService>().Verify(v => v.RelinkTrackFile(It.IsAny<int>(), It.IsAny<TrackFile>()), Times.Never());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_put_back_the_previous_row_once_the_new_row_on_its_path_is_gone()
+        {
+            var localTrack = GivenExistingFile();
+            GivenLinkedFile(localTrack, localTrack.Size + 1, localTrack.Tracks.ToList());
+            var calls = new List<string>();
+            Mocker.GetMock<ITrackService>()
+                  .Setup(s => s.SetFileIds(It.IsAny<List<Track>>()))
+                  .Throws(new InvalidOperationException("database is locked"));
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.AddMany(It.IsAny<List<TrackFile>>()))
+                  .Callback<List<TrackFile>>(files => files.ForEach(f => f.Id = 8));
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.DeleteMany(It.IsAny<List<TrackFile>>(), DeleteMediaFileReason.ManualOverride))
+                  .Callback(() => calls.Add("new row deleted"));
+            Mocker.GetMock<IReplaceTrackFiles>()
+                  .Setup(s => s.PutBack(It.Is<TrackFile>(f => f.Id == 7)))
+                  .Callback(() => calls.Add("previous row put back"))
+                  .Returns(new TrackFile { Id = 9 });
+
+            Assert.Throws<InvalidOperationException>(() => Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false));
+
+            calls.Should().Equal("new row deleted", "previous row put back");
+        }
+
+        [Test]
+        public void should_leave_the_extras_unlinked_when_the_previous_row_cannot_be_put_back()
+        {
+            var localTrack = GivenExistingFile();
+            GivenLinkedFile(localTrack, localTrack.Size + 1, localTrack.Tracks.ToList());
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.AddMany(It.IsAny<List<TrackFile>>()))
+                  .Throws(new InvalidOperationException("database is locked"));
+            Mocker.GetMock<IReplaceTrackFiles>()
+                  .Setup(s => s.PutBack(It.IsAny<TrackFile>()))
+                  .Throws(new InvalidOperationException("database is locked"));
+
+            Assert.Throws<InvalidOperationException>(() => Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false));
+
+            Mocker.GetMock<IExtraService>().Verify(v => v.RelinkTrackFile(7, It.Is<TrackFile>(f => f.Id == 0 && f.AlbumId == localTrack.Album.Id)), Times.Once());
+            ExceptionVerification.ExpectedErrors(1);
+        }
+
+        [Test]
+        public void should_skip_an_unchanged_file_already_linked_to_its_tracks()
+        {
+            var localTrack = GivenExistingFile();
+            GivenLinkedFile(localTrack, localTrack.Size, localTrack.Tracks.ToList());
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false);
+
+            results.Should().ContainSingle(r => r.Result == ImportResultType.Skipped);
+            Mocker.GetMock<IMediaFileService>().Verify(v => v.Delete(It.IsAny<TrackFile>(), It.IsAny<DeleteMediaFileReason>()), Times.Never());
+            Mocker.GetMock<IMediaFileService>().Verify(v => v.AddMany(It.Is<List<TrackFile>>(l => l.Any())), Times.Never());
+            Mocker.GetMock<IAudioTagService>().Verify(v => v.WriteTags(It.IsAny<TrackFile>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never());
+        }
+
+        [Test]
+        public void should_reimport_an_existing_file_linked_to_other_tracks()
+        {
+            var localTrack = GivenExistingFile();
+            GivenLinkedFile(localTrack, localTrack.Size, new List<Track> { _approvedDecisions[1].Item.Tracks.First() });
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false);
+
+            results.Should().ContainSingle(r => r.Result == ImportResultType.Imported);
+        }
+
+        [Test]
+        public void should_reimport_an_existing_file_changed_on_disk()
+        {
+            var localTrack = GivenExistingFile();
+            GivenLinkedFile(localTrack, localTrack.Size + 1, localTrack.Tracks.ToList());
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false);
+
+            results.Should().ContainSingle(r => r.Result == ImportResultType.Imported);
+        }
+
+        [Test]
+        public void should_not_link_another_file_to_tracks_an_unchanged_file_already_holds()
+        {
+            var linked = GivenExistingFile(size: 2000);
+            GivenLinkedFile(linked, linked.Size, linked.Tracks.ToList());
+
+            var duplicate = new ImportDecision<LocalTrack>(new LocalTrack
+            {
+                Artist = linked.Artist,
+                Album = linked.Album,
+                Release = linked.Release,
+                Tracks = linked.Tracks.ToList(),
+                Path = Path.Combine(linked.Artist.Path, "Alien Ant Farm - 01 - Pilot [copy].mp3"),
+                Quality = new QualityModel(Quality.MP3_256),
+                Size = 1000,
+                ExistingFile = true,
+                FileTrackInfo = new ParsedTrackInfo()
+            });
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First(), duplicate }, false);
+
+            results.Should().NotContain(r => r.Result == ImportResultType.Imported);
+        }
+
+        private TrackFile GivenOrphan(string fileName, ParsedTrackInfo tags, int albumId = 0, Quality quality = null)
+        {
+            var localTrack = _approvedDecisions.First().Item;
+            var orphan = new TrackFile
+            {
+                Id = 9,
+                AlbumId = albumId,
+                Path = Path.Combine(Path.GetDirectoryName(localTrack.Path), fileName),
+                Quality = new QualityModel(quality ?? Quality.MP3_256),
+                Tracks = new List<Track>()
+            };
+
+            Mocker.GetMock<IMediaFileService>()
+                .Setup(s => s.GetFilesWithBasePath(Path.GetDirectoryName(localTrack.Path)))
+                .Returns(new List<TrackFile> { orphan });
+
+            Mocker.GetMock<IDiskProvider>()
+                .Setup(s => s.FileExists(orphan.Path))
+                .Returns(true);
+
+            Mocker.GetMock<IAudioTagService>()
+                .Setup(s => s.ReadTags(orphan.Path))
+                .Returns(tags);
+
+            return orphan;
+        }
+
+        private ParsedTrackInfo TagsOf(Track track)
+        {
+            return new ParsedTrackInfo { Title = track.Title, TrackNumbers = new[] { track.AbsoluteTrackNumber }, DiscNumber = track.MediumNumber };
+        }
+
+        private void VerifyRecycled(TrackFile orphan, Times times)
+        {
+            Mocker.GetMock<IRecycleBinProvider>().Verify(v => v.DeleteFile(orphan.Path, It.IsAny<string>()), times);
+            Mocker.GetMock<IMediaFileService>().Verify(v => v.Delete(orphan, DeleteMediaFileReason.Upgrade), times);
+        }
+
+        [Test]
+        public void should_recycle_an_unmapped_copy_of_a_track_a_download_replaces()
+        {
+            var orphan = GivenOrphan("Alien Ant Farm - 01 - Pilot [old].mp3", TagsOf(_approvedDecisions.First().Item.Tracks.First()), quality: Quality.MP3_192);
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            VerifyRecycled(orphan, Times.Once());
+        }
+
+        [Test]
+        public void should_recycle_an_unmapped_copy_of_the_same_quality()
+        {
+            var orphan = GivenOrphan("Alien Ant Farm - 01 - Pilot [copy].mp3", TagsOf(_approvedDecisions.First().Item.Tracks.First()));
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            VerifyRecycled(orphan, Times.Once());
+        }
+
+        [Test]
+        public void should_keep_an_unmapped_copy_of_a_better_quality()
+        {
+            var orphan = GivenOrphan("Alien Ant Farm - 01 - Pilot.flac", TagsOf(_approvedDecisions.First().Item.Tracks.First()), quality: Quality.FLAC);
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            VerifyRecycled(orphan, Times.Never());
+        }
+
+        [Test]
+        public void should_keep_a_better_unmapped_copy_from_the_same_quality_group()
+        {
+            var localTrack = _approvedDecisions.First().Item;
+            localTrack.Artist.QualityProfile = new QualityProfile
+            {
+                Items = new List<QualityProfileQualityItem>
+                {
+                    new QualityProfileQualityItem
+                    {
+                        Id = 1000,
+                        Name = "Lossless",
+                        Allowed = true,
+                        Items = new List<QualityProfileQualityItem>
+                        {
+                            new QualityProfileQualityItem { Quality = Quality.FLAC, Allowed = true },
+                            new QualityProfileQualityItem { Quality = Quality.FLAC_24, Allowed = true }
+                        }
+                    }
+                }
+            };
+            localTrack.Quality = new QualityModel(Quality.FLAC);
+
+            var orphan = GivenOrphan("Alien Ant Farm - 01 - Pilot [24bit].flac", TagsOf(localTrack.Tracks.First()), quality: Quality.FLAC_24);
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            VerifyRecycled(orphan, Times.Never());
+        }
+
+        [Test]
+        public void should_keep_an_unmapped_file_of_another_track()
+        {
+            var tags = TagsOf(_approvedDecisions.First().Item.Tracks.First());
+            tags.Title += " (Extended Mix)";
+            var orphan = GivenOrphan("Alien Ant Farm - 02 - Pilot Extended Mix.mp3", tags);
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            VerifyRecycled(orphan, Times.Never());
+        }
+
+        [Test]
+        public void should_keep_an_unmapped_file_of_another_recording_with_the_same_title()
+        {
+            var tags = TagsOf(_approvedDecisions.First().Item.Tracks.First());
+            tags.RecordingMBId = "another-recording";
+            var orphan = GivenOrphan("Alien Ant Farm - 01 - Pilot [live].mp3", tags);
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            VerifyRecycled(orphan, Times.Never());
+        }
+
+        [Test]
+        public void should_keep_an_unmapped_copy_in_a_subfolder()
+        {
+            var orphan = GivenOrphan(Path.Combine("Extras", "Alien Ant Farm - 01 - Pilot.mp3"), TagsOf(_approvedDecisions.First().Item.Tracks.First()));
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            VerifyRecycled(orphan, Times.Never());
+        }
+
+        [Test]
+        public void should_not_look_for_unmapped_copies_on_a_rescan()
+        {
+            var localTrack = GivenExistingFile();
+            var orphan = GivenOrphan("Alien Ant Farm - 01 - Pilot [old].mp3", TagsOf(localTrack.Tracks.First()));
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false);
+
+            VerifyRecycled(orphan, Times.Never());
+        }
+
+        [Test]
+        public void should_leave_a_file_still_on_its_album_to_the_existing_cleanup()
+        {
+            var orphan = GivenOrphan("Alien Ant Farm - 01 - Pilot [old].mp3", TagsOf(_approvedDecisions.First().Item.Tracks.First()), albumId: 5);
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true);
+
+            Mocker.GetMock<IRecycleBinProvider>().Verify(v => v.DeleteFile(orphan.Path, It.IsAny<string>()), Times.Never());
         }
 
         [Test]

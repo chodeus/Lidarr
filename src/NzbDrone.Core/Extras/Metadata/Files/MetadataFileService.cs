@@ -12,8 +12,14 @@ namespace NzbDrone.Core.Extras.Metadata.Files
 
     public class MetadataFileService : ExtraFileService<MetadataFile>, IMetadataFileService
     {
+        // Develop's constructor, kept for plugins built against it
         public MetadataFileService(IExtraFileRepository<MetadataFile> repository, IArtistService artistService, IDiskProvider diskProvider, IRecycleBinProvider recycleBinProvider, Logger logger)
-            : base(repository, artistService, diskProvider, recycleBinProvider, logger)
+            : this(repository, artistService, null, diskProvider, recycleBinProvider, logger)
+        {
+        }
+
+        public MetadataFileService(IExtraFileRepository<MetadataFile> repository, IArtistService artistService, IMediaFileService mediaFileService, IDiskProvider diskProvider, IRecycleBinProvider recycleBinProvider, Logger logger)
+            : base(repository, artistService, mediaFileService, diskProvider, recycleBinProvider, logger)
         {
         }
     }

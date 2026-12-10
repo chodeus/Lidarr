@@ -4,8 +4,10 @@ using System.IO;
 using System.Linq;
 using NLog;
 using NzbDrone.Common.Disk;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Extras.Files;
+using NzbDrone.Core.Extras.Others;
 using NzbDrone.Core.MediaCover;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.Events;
@@ -18,6 +20,31 @@ namespace NzbDrone.Core.Extras
     public interface IExtraService
     {
         void ImportTrack(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly);
+
+        // Default bodies, so an implementation built against develop still loads
+        void ImportAlbum(Artist artist, List<string> sourceFolders, List<TrackFile> trackFiles, ISet<string> albumAudio, bool isReadOnly, bool replacePrevious)
+        {
+        }
+
+        // Run before the track file is saved, as develop runs ImportTrack: its rows come back without the track file's id
+        List<ExtraFile> ImportTrackExtras(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
+        {
+            ImportTrack(localTrack, trackFile, isReadOnly);
+            return new List<ExtraFile>();
+        }
+
+        void LinkTrackExtras(IEnumerable<ExtraFile> extraFiles, TrackFile trackFile)
+        {
+        }
+
+        void DiscardTrackExtras(IEnumerable<ExtraFile> extraFiles)
+        {
+        }
+
+        // A default body, so an implementation built against develop still loads
+        void RelinkTrackFile(int previousTrackFileId, TrackFile trackFile)
+        {
+        }
     }
 
     public class ExtraService : IExtraService,
@@ -32,7 +59,20 @@ namespace NzbDrone.Core.Extras
         private readonly IDiskProvider _diskProvider;
         private readonly IConfigService _configService;
         private readonly List<IManageExtraFiles> _extraFileManagers;
+        private readonly List<IRelinkExtraFiles> _extraFileRelinkers;
         private readonly Logger _logger;
+
+        // Develop's constructor, kept for plugins built against it; a file imported again then loses its extras' links, as in develop
+        public ExtraService(IMediaFileService mediaFileService,
+                            IAlbumService albumService,
+                            ITrackService trackService,
+                            IDiskProvider diskProvider,
+                            IConfigService configService,
+                            IEnumerable<IManageExtraFiles> extraFileManagers,
+                            Logger logger)
+            : this(mediaFileService, albumService, trackService, diskProvider, configService, extraFileManagers, Enumerable.Empty<IRelinkExtraFiles>(), logger)
+        {
+        }
 
         public ExtraService(IMediaFileService mediaFileService,
                             IAlbumService albumService,
@@ -40,6 +80,7 @@ namespace NzbDrone.Core.Extras
                             IDiskProvider diskProvider,
                             IConfigService configService,
                             IEnumerable<IManageExtraFiles> extraFileManagers,
+                            IEnumerable<IRelinkExtraFiles> extraFileRelinkers,
                             Logger logger)
         {
             _mediaFileService = mediaFileService;
@@ -48,21 +89,115 @@ namespace NzbDrone.Core.Extras
             _diskProvider = diskProvider;
             _configService = configService;
             _extraFileManagers = extraFileManagers.OrderBy(e => e.Order).ToList();
+            _extraFileRelinkers = extraFileRelinkers.ToList();
             _logger = logger;
+        }
+
+        // Each kind on its own, so one that fails leaves the others linked
+        public void RelinkTrackFile(int previousTrackFileId, TrackFile trackFile)
+        {
+            foreach (var relinker in _extraFileRelinkers)
+            {
+                try
+                {
+                    relinker.Relink(previousTrackFileId, trackFile);
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't move the {0} of {1} to its new row", relinker.GetType().Name, trackFile);
+                }
+            }
         }
 
         public void ImportTrack(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
         {
-            ImportExtraFiles(localTrack, trackFile, isReadOnly);
+            ImportTrackExtras(localTrack, trackFile, isReadOnly);
+        }
 
-            CreateAfterTrackImport(localTrack.Artist, trackFile);
+        public List<ExtraFile> ImportTrackExtras(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
+        {
+            var written = new List<ExtraFile>();
+
+            try
+            {
+                written.AddRange(ImportExtraFilesFor(localTrack, trackFile, isReadOnly));
+            }
+            catch (Exception e)
+            {
+                _logger.Warn(e, "Couldn't import extra files for {0}", localTrack);
+            }
+
+            // Each on its own: one that throws, such as a plugin's converter, keeps the others' rows
+            foreach (var extraFileManager in _extraFileManagers)
+            {
+                try
+                {
+                    written.AddRange(extraFileManager.CreateAfterTrackImport(localTrack.Artist, trackFile) ?? Enumerable.Empty<ExtraFile>());
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't create the {0} for {1}", extraFileManager.GetType().Name, trackFile);
+                }
+            }
+
+            return written;
+        }
+
+        public void DiscardTrackExtras(IEnumerable<ExtraFile> extraFiles)
+        {
+            var files = extraFiles?.ToList() ?? new List<ExtraFile>();
+            if (files.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var relinker in _extraFileRelinkers)
+            {
+                try
+                {
+                    relinker.Discard(files);
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't remove the {0} written by a failed import", relinker.GetType().Name);
+                }
+            }
+        }
+
+        // Each kind on its own, so one that fails leaves the others linked
+        public void LinkTrackExtras(IEnumerable<ExtraFile> extraFiles, TrackFile trackFile)
+        {
+            var files = extraFiles?.ToList() ?? new List<ExtraFile>();
+            if (files.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var relinker in _extraFileRelinkers)
+            {
+                try
+                {
+                    relinker.Link(files, trackFile);
+                }
+                catch (Exception e)
+                {
+                    _logger.Warn(e, "Couldn't link the {0} written for {1}", relinker.GetType().Name, trackFile);
+                }
+            }
         }
 
         public void ImportExtraFiles(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
         {
+            ImportExtraFilesFor(localTrack, trackFile, isReadOnly);
+        }
+
+        private List<ExtraFile> ImportExtraFilesFor(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
+        {
+            var imported = new List<ExtraFile>();
+
             if (!_configService.ImportExtraFiles)
             {
-                return;
+                return imported;
             }
 
             var sourcePath = localTrack.Path;
@@ -70,9 +205,7 @@ namespace NzbDrone.Core.Extras
             var sourceFileName = Path.GetFileNameWithoutExtension(sourcePath);
             var files = _diskProvider.GetFiles(sourceFolder, false);
 
-            var wantedExtensions = _configService.ExtraFileExtensions.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
-                                                                     .Select(e => e.Trim(' ', '.'))
-                                                                     .ToList();
+            var wantedExtensions = WantedExtensions();
 
             var matchingFilenames = files.Where(f => Path.GetFileNameWithoutExtension(f).StartsWith(sourceFileName, StringComparison.InvariantCultureIgnoreCase)).ToList();
             var filteredFilenames = new List<string>();
@@ -96,9 +229,7 @@ namespace NzbDrone.Core.Extras
 
             foreach (var matchingFilename in filteredFilenames)
             {
-                var matchingExtension = wantedExtensions.FirstOrDefault(e => matchingFilename.EndsWith(e));
-
-                if (matchingExtension == null)
+                if (!IsWanted(matchingFilename, wantedExtensions))
                 {
                     continue;
                 }
@@ -112,6 +243,7 @@ namespace NzbDrone.Core.Extras
 
                         if (extraFile != null)
                         {
+                            imported.Add(extraFile);
                             break;
                         }
                     }
@@ -121,14 +253,65 @@ namespace NzbDrone.Core.Extras
                     _logger.Warn(ex, "Failed to import extra file: {0}", matchingFilename);
                 }
             }
+
+            return imported;
         }
 
-        private void CreateAfterTrackImport(Artist artist, TrackFile trackFile)
+        // A release's own files, such as its .cue or rip log, go once into the album's folder; albumAudio holds every file this album's decisions came from
+        public void ImportAlbum(Artist artist, List<string> sourceFolders, List<TrackFile> trackFiles, ISet<string> albumAudio, bool isReadOnly, bool replacePrevious)
         {
-            foreach (var extraFileManager in _extraFileManagers)
+            var releaseFiles = new List<string>();
+
+            if (_configService.ImportExtraFiles)
             {
-                extraFileManager.CreateAfterTrackImport(artist, trackFile);
+                var wantedExtensions = WantedExtensions();
+
+                releaseFiles = sourceFolders.SelectMany(folder => ReleaseFiles(folder, albumAudio, wantedExtensions)).ToList();
             }
+
+            // Even with Import Extra Files off, as a replaced track's own extras go whatever the setting. Not from inside the artist's
+            // folder, as a client saving into the album's folder: the album's release files there are this release's own
+            var recyclePrevious = replacePrevious && !albumAudio.Any(artist.Path.IsParentPath);
+
+            _extraFileManagers.OfType<OtherExtraService>().SingleOrDefault()?.ImportReleaseFiles(artist, trackFiles, releaseFiles, isReadOnly, recyclePrevious);
+        }
+
+        // Only from a folder holding no other album's audio, and every audio file counts, so a track that didn't import keeps its lyrics out
+        private IEnumerable<string> ReleaseFiles(string folder, ISet<string> albumAudio, List<string> wantedExtensions)
+        {
+            var files = _diskProvider.GetFiles(folder, false).ToList();
+            var audio = files.Where(f => MediaFileExtensions.Extensions.Contains(Path.GetExtension(f))).ToList();
+
+            // An image with its cue sheet beside it, whatever the case, isn't a track, so its "Album.cue" and "Album.log" are the release's
+            var cueSheets = files.Where(f => Path.GetExtension(f).Equals(".cue", StringComparison.OrdinalIgnoreCase))
+                                 .Select(Path.GetFileNameWithoutExtension)
+                                 .ToHashSet(StringComparer.InvariantCultureIgnoreCase);
+            var tracks = audio.Where(f => !cueSheets.Contains(Path.GetFileNameWithoutExtension(f))).ToList();
+
+            // Nor is it another album's audio: unpackerr's import after a split sends the tracks without it
+            if (!tracks.All(albumAudio.Contains))
+            {
+                _logger.Debug("Not importing release files from {0}: it holds audio of other albums", folder);
+                return Enumerable.Empty<string>();
+            }
+
+            var trackNames = tracks.Select(Path.GetFileNameWithoutExtension).ToList();
+
+            return files.Where(f => IsWanted(f, wantedExtensions) &&
+                                    !trackNames.Any(n => Path.GetFileNameWithoutExtension(f).StartsWith(n, StringComparison.InvariantCultureIgnoreCase)));
+        }
+
+        private List<string> WantedExtensions()
+        {
+            return _configService.ExtraFileExtensions.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                                                     .Select(e => e.Trim(' ', '.'))
+                                                     .ToList();
+        }
+
+        // ".LOG" matches "log", and "log" doesn't match "backlog"
+        private static bool IsWanted(string path, List<string> wantedExtensions)
+        {
+            return wantedExtensions.Any(e => path.EndsWith("." + e, StringComparison.OrdinalIgnoreCase));
         }
 
         public void Handle(MediaCoversUpdatedEvent message)

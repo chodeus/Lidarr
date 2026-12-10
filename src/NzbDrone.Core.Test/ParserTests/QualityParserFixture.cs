@@ -112,6 +112,7 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Migos-No_Label_II-CD-FLAC-2014-FORSAKEN", null, 0)]
         [TestCase("ADELE 25 CD FLAC 2015 PERFECT", null, 0)]
         [TestCase("", "Flac Audio", 1057)]
+        [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (fLaC)", 1057)]
         public void should_parse_flac_quality(string title, string desc, int bitrate)
         {
             ParseAndVerifyQuality(title, desc, bitrate, Quality.FLAC);
@@ -256,9 +257,24 @@ namespace NzbDrone.Core.Test.ParserTests
 
         [TestCase("", "Vorbis Version 0 Audio", 160)]
         [TestCase("", "Opus Version 1 Audio", 161)]
+        [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (Opus)", 161)]
         public void should_parse_vorbis_q5_quality(string title, string desc, int bitrate)
         {
             ParseAndVerifyQuality(title, desc, bitrate, Quality.VORBIS_Q5);
+        }
+
+        [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (ec-3)", 640)]
+        [TestCase("/music/Artist/Album/01 - Title [AAC-VBR].m4a", "MPEG-4 Audio (ec-3)", 640)]
+        [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (ac-3)", 448)]
+        [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (ac-4)", 256)]
+        [TestCase("/music/Artist/Album/01 - Title.mp4", "MPEG-4 Audio (mha1)", 256)]
+        [TestCase("/music/Artist/Album/01 - Title.m4a", "MPEG-4 Audio (Opus)", 96)]
+        public void should_not_fall_back_to_the_name_when_an_mp4_codec_has_no_quality(string title, string desc, int bitrate)
+        {
+            var result = QualityParser.ParseQuality(title, desc, bitrate);
+
+            result.Quality.Should().Be(Quality.Unknown);
+            result.QualityDetectionSource.Should().Be(QualityDetectionSource.TagLib);
         }
 
         // Flack doesn't get match for 'FLAC' quality

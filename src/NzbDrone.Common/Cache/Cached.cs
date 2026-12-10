@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using NzbDrone.Common.EnsureThat;
 
 namespace NzbDrone.Common.Cache
@@ -31,6 +32,8 @@ namespace NzbDrone.Common.Cache
         private readonly ConcurrentDictionary<string, CacheItem> _store;
         private readonly TimeSpan? _defaultLifeTime;
         private readonly bool _rollingExpiry;
+        private readonly object _publishLock = new object();
+        private long _generation;
 
         public Cached(TimeSpan? defaultLifeTime = null, bool rollingExpiry = false)
         {
@@ -95,14 +98,25 @@ namespace NzbDrone.Common.Cache
             }
             else
             {
+                var generation = Interlocked.Read(ref _generation);
                 var newCacheItem = new CacheItem(function(), lifeTime);
-                if (cacheItem != null && _store.TryUpdate(key, newCacheItem, cacheItem))
+
+                // Publishing and Clear share a lock, so a value computed across a Clear is returned but never published
+                lock (_publishLock)
                 {
-                    cacheItem = newCacheItem;
-                }
-                else
-                {
-                    cacheItem = _store.GetOrAdd(key, newCacheItem);
+                    if (_generation != generation)
+                    {
+                        return newCacheItem.Object;
+                    }
+
+                    if (cacheItem != null && _store.TryUpdate(key, newCacheItem, cacheItem))
+                    {
+                        cacheItem = newCacheItem;
+                    }
+                    else
+                    {
+                        cacheItem = _store.GetOrAdd(key, newCacheItem);
+                    }
                 }
             }
 
@@ -111,7 +125,11 @@ namespace NzbDrone.Common.Cache
 
         public void Clear()
         {
-            _store.Clear();
+            lock (_publishLock)
+            {
+                Interlocked.Increment(ref _generation);
+                _store.Clear();
+            }
         }
 
         public void ClearExpired()

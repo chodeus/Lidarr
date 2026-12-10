@@ -44,6 +44,11 @@ namespace NzbDrone.Core.Music
             UpdateArtist(artist);
         }
 
+        // Only the metadata's status, such as Deleted when the metadata source no longer has the artist; the empty default keeps other implementations compiling
+        void UpdateMetadataStatus(Artist artist)
+        {
+        }
+
         List<Artist> UpdateArtists(List<Artist> artist, bool useExistingRelativeFolder);
         Dictionary<int, string> AllArtistPaths();
         bool ArtistPathExists(string folder);
@@ -53,18 +58,31 @@ namespace NzbDrone.Core.Music
     public class ArtistService : IArtistService
     {
         private readonly IArtistRepository _artistRepository;
+        private readonly IArtistMetadataRepository _artistMetadataRepository;
         private readonly IEventAggregator _eventAggregator;
         private readonly IBuildArtistPaths _artistPathBuilder;
         private readonly Logger _logger;
         private readonly ICached<List<Artist>> _cache;
 
+        // The existing signature, kept for code built against it; it can't store the metadata status
         public ArtistService(IArtistRepository artistRepository,
+                             IEventAggregator eventAggregator,
+                             IBuildArtistPaths artistPathBuilder,
+                             ICacheManager cacheManager,
+                             Logger logger)
+            : this(artistRepository, null, eventAggregator, artistPathBuilder, cacheManager, logger)
+        {
+        }
+
+        public ArtistService(IArtistRepository artistRepository,
+                             IArtistMetadataRepository artistMetadataRepository,
                              IEventAggregator eventAggregator,
                              IBuildArtistPaths artistPathBuilder,
                              ICacheManager cacheManager,
                              Logger logger)
         {
             _artistRepository = artistRepository;
+            _artistMetadataRepository = artistMetadataRepository;
             _eventAggregator = eventAggregator;
             _artistPathBuilder = artistPathBuilder;
             _cache = cacheManager.GetCache<List<Artist>>(GetType());
@@ -266,6 +284,13 @@ namespace NzbDrone.Core.Music
         {
             _cache.Clear();
             _artistRepository.SetFields(artist, a => a.Path);
+        }
+
+        // Clears the artist cache after the write, so a read in between can't keep the old status for the removed-artist health check
+        public void UpdateMetadataStatus(Artist artist)
+        {
+            _artistMetadataRepository?.SetFields(artist.Metadata.Value, m => m.Status);
+            _cache.Clear();
         }
 
         public void UpdateArtistTags(Artist artist)

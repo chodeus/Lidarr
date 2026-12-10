@@ -16,6 +16,7 @@ namespace Lidarr.Api.V1.Profiles.Quality
         public List<QualityProfileQualityItemResource> Items { get; set; }
         public int MinFormatScore { get; set; }
         public int CutoffFormatScore { get; set; }
+        public int? MinUpgradeFormatScore { get; set; }
         public List<ProfileFormatItemResource> FormatItems { get; set; }
     }
 
@@ -58,6 +59,7 @@ namespace Lidarr.Api.V1.Profiles.Quality
                 Items = model.Items.ConvertAll(ToResource),
                 MinFormatScore = model.MinFormatScore,
                 CutoffFormatScore = model.CutoffFormatScore,
+                MinUpgradeFormatScore = model.MinUpgradeFormatScore,
                 FormatItems = model.FormatItems.ConvertAll(ToResource)
             };
         }
@@ -89,7 +91,8 @@ namespace Lidarr.Api.V1.Profiles.Quality
             };
         }
 
-        public static QualityProfile ToModel(this QualityProfileResource resource)
+        // Clients written against develop leave out the increment: an update keeps the stored one, a new profile gets 1
+        public static QualityProfile ToModel(this QualityProfileResource resource, QualityProfile existing = null)
         {
             if (resource == null)
             {
@@ -106,6 +109,7 @@ namespace Lidarr.Api.V1.Profiles.Quality
                 Items = resource.Items.ConvertAll(ToModel),
                 MinFormatScore = resource.MinFormatScore,
                 CutoffFormatScore = resource.CutoffFormatScore,
+                MinUpgradeFormatScore = resource.MinUpgradeFormatScore ?? existing?.MinUpgradeFormatScore ?? 1,
                 FormatItems = resource.FormatItems.ConvertAll(ToModel)
             };
         }

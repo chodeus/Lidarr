@@ -464,6 +464,73 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
         }
 
         [Test]
+        public void should_give_downloaded_files_the_flags_of_the_latest_grab()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            var itemInfo = GivenDownload("dl-1");
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.Find("dl-1", EntityHistoryEventType.Grabbed))
+                  .Returns(new List<EntityHistory>
+                  {
+                      new EntityHistory { EventType = EntityHistoryEventType.Grabbed, Date = DateTime.UtcNow.AddDays(-2), Data = new Dictionary<string, string> { { "indexerFlags", "Freeleech" } } },
+                      new EntityHistory { EventType = EntityHistoryEventType.Grabbed, Date = DateTime.UtcNow.AddDays(-1), Data = new Dictionary<string, string> { { "indexerFlags", "Halfleech" } } }
+                  });
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
+
+            result.Single().Item.IndexerFlags.Should().Be(IndexerFlags.Halfleech);
+        }
+
+        [Test]
+        public void should_give_a_new_file_in_the_artist_folder_the_grab_title_and_flags()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            _artist.Path = @"C:\Music\Artist".AsOsAgnostic();
+            var path = @"C:\Music\Artist\Album\01 - Track.flac".AsOsAgnostic();
+            GivenAudioFiles(new[] { path });
+            GivenIdentifiedWith();
+            GivenSavedFiles();
+
+            var itemInfo = GivenDownload("dl-1");
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.Find("dl-1", EntityHistoryEventType.Grabbed))
+                  .Returns(new List<EntityHistory> { new EntityHistory { EventType = EntityHistoryEventType.Grabbed, SourceTitle = "Artist - Album (2020) [FLAC] [WEB]", Date = DateTime.UtcNow, Data = new Dictionary<string, string> { { "indexerFlags", "Freeleech" } } } });
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
+
+            result.Single().Item.InArtistFolder.Should().BeTrue();
+            result.Single().Item.SceneName.Should().Be("Artist - Album (2020) [FLAC] [WEB]");
+            result.Single().Item.IndexerFlags.Should().Be(IndexerFlags.Freeleech);
+        }
+
+        [Test]
+        public void should_score_and_decide_each_file_with_the_users_edits()
+        {
+            GivenAugmentationSuccess();
+
+            var flacOnly = new Mock<IImportDecisionEngineSpecification<LocalTrack>>();
+            flacOnly.Setup(s => s.IsSatisfiedBy(It.IsAny<LocalTrack>(), It.IsAny<DownloadClientItem>()))
+                    .Returns((LocalTrack localTrack, DownloadClientItem item) => localTrack.Quality?.Quality == Quality.FLAC ? Decision.Accept() : Decision.Reject("Not FLAC"));
+            GivenSpecifications(flacOnly);
+
+            var scoredQualities = new List<Quality>();
+            Mocker.GetMock<ILocalTrackCustomFormatCalculationService>()
+                  .Setup(s => s.UpdateCustomFormats(It.IsAny<List<LocalTrack>>(), It.IsAny<bool>()))
+                  .Callback<List<LocalTrack>, bool>((localTracks, newDownload) => scoredQualities.AddRange(localTracks.Select(x => x.Quality?.Quality)));
+
+            var itemInfo = new ImportDecisionMakerInfo { ApplyUserEdits = localTrack => localTrack.Quality = new QualityModel(Quality.FLAC) };
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
+
+            result.Single().Approved.Should().BeTrue();
+            scoredQualities.Should().Equal(Quality.FLAC);
+        }
+
+        [Test]
         public void should_score_each_release_before_the_album_specifications()
         {
             GivenAugmentationSuccess();

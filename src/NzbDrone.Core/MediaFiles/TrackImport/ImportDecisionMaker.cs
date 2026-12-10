@@ -33,6 +33,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
     {
         public DownloadClientItem DownloadClientItem { get; set; }
         public ParsedAlbumInfo ParsedAlbumInfo { get; set; }
+
+        // A manual import row's edits: applied before the files are scored and decided
+        public Action<LocalTrack> ApplyUserEdits { get; set; }
     }
 
     public class ImportDecisionMakerConfig
@@ -174,7 +177,14 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             var releases = _identificationService.Identify(localTracks, idOverrides, config);
 
             // Must follow Identify: it re-augments a file already in the library, which clears SceneName
-            SetSavedOrGrabValues(releases.SelectMany(x => x.LocalTracks).ToList(), itemInfo.DownloadClientItem, config.NewDownload);
+            var identified = releases.SelectMany(x => x.LocalTracks).ToList();
+            SetSavedOrGrabValues(identified, localTracks.ToHashSet(), itemInfo.DownloadClientItem, config.NewDownload);
+
+            // Files that could not be read keep their edits too, as their rows show what was sent
+            if (itemInfo.ApplyUserEdits != null)
+            {
+                identified.Concat(decisions.Select(x => x.Item)).ToList().ForEach(itemInfo.ApplyUserEdits);
+            }
 
             var albums = releases.GroupBy(x => x.AlbumRelease?.Album?.Value.ForeignAlbumId);
 
@@ -222,9 +232,10 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             return decisions;
         }
 
-        private void SetSavedOrGrabValues(List<LocalTrack> localTracks, DownloadClientItem downloadClientItem, bool newDownload)
+        private void SetSavedOrGrabValues(List<LocalTrack> localTracks, HashSet<LocalTrack> inputs, DownloadClientItem downloadClientItem, bool newDownload)
         {
-            var libraryTracks = localTracks.Where(x => x.IsLibraryFile(newDownload)).ToList();
+            var libraryTracks = localTracks.Where(x => x.IsLibraryFile(newDownload)).ToHashSet();
+            var savedTracks = new HashSet<LocalTrack>();
 
             if (libraryTracks.Any())
             {
@@ -236,6 +247,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
                     localTrack.SceneName = savedFile?.SceneName;
                     localTrack.IndexerFlags = savedFile?.IndexerFlags ?? 0;
+
+                    if (savedFile != null)
+                    {
+                        savedTracks.Add(localTrack);
+                    }
                 }
             }
 
@@ -248,7 +264,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
             var flags = grab.GetIndexerFlags();
 
-            foreach (var localTrack in localTracks.Except(libraryTracks))
+            // Files outside the library take the grab's values, as do this import's own files with no saved row
+            foreach (var localTrack in localTracks.Where(x => !savedTracks.Contains(x) && (inputs.Contains(x) || !libraryTracks.Contains(x))))
             {
                 localTrack.SceneName = grab.SourceTitle;
                 localTrack.IndexerFlags = flags;

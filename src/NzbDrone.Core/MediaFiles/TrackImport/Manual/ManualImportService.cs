@@ -286,7 +286,12 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     IncludeExisting = !replaceExistingFiles,
                     AddNewArtists = false
                 };
-                var itemInfo = new ImportDecisionMakerInfo { DownloadClientItem = FindDownloadItem(GroupDownloadId(group.Select(x => x.DownloadId))) };
+                var rows = group.ToLookup(x => x.Path, PathEqualityComparer.Instance);
+                var itemInfo = new ImportDecisionMakerInfo
+                {
+                    DownloadClientItem = FindDownloadItem(GroupDownloadId(group.Select(x => x.DownloadId))),
+                    ApplyUserEdits = localTrack => ApplyRowEdits(rows[localTrack.Path].FirstOrDefault(), localTrack)
+                };
                 var decisions = _importDecisionMaker.GetImportDecisions(files, idOverride, itemInfo, config);
 
                 var existingItems = group.Join(decisions,
@@ -317,32 +322,17 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                         item.Tracks = decision.Item.Tracks;
                     }
 
-                    if (item.Quality?.Quality == Quality.Unknown)
-                    {
-                        item.Quality = decision.Item.Quality;
-                    }
-
-                    if (item.ReleaseGroup.IsNullOrWhiteSpace())
-                    {
-                        item.ReleaseGroup = decision.Item.ReleaseGroup;
-                    }
-
+                    item.Quality = decision.Item.Quality;
+                    item.ReleaseGroup = decision.Item.ReleaseGroup;
                     item.Rejections = decision.Rejections;
                     item.Size = decision.Item.Size;
 
-                    // Score the row with its own quality, release group and flags; files imported from a download take the grab's flags instead
-                    decision.Item.Quality = item.Quality ?? decision.Item.Quality;
-                    decision.Item.ReleaseGroup = item.ReleaseGroup;
-                    decision.Item.IndexerFlags = (IndexerFlags)item.IndexerFlags;
+                    if (decision.Item.Artist != null)
+                    {
+                        item.CustomFormats = decision.Item.CustomFormats;
+                    }
 
                     result.Add(item);
-                }
-
-                _formatCalculator?.UpdateCustomFormats(existingItems.Select(x => x.Decision.Item).ToList(), newDownload: true);
-
-                foreach (var pair in existingItems.Where(x => x.Decision.Item.Artist != null))
-                {
-                    pair.Item.CustomFormats = pair.Decision.Item.CustomFormats;
                 }
 
                 var newDecisions = decisions.Except(existingItems.Select(x => x.Decision));
@@ -350,6 +340,27 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
             }
 
             return result;
+        }
+
+        // A missing or unknown quality, or a blank release group, leaves the detected one
+        private static void ApplyRowEdits(ManualImportItem row, LocalTrack localTrack)
+        {
+            if (row == null)
+            {
+                return;
+            }
+
+            if (row.Quality != null && row.Quality.Quality != Quality.Unknown)
+            {
+                localTrack.Quality = row.Quality;
+            }
+
+            if (row.ReleaseGroup.IsNotNullOrWhiteSpace())
+            {
+                localTrack.ReleaseGroup = row.ReleaseGroup;
+            }
+
+            localTrack.IndexerFlags = (IndexerFlags)row.IndexerFlags;
         }
 
         private static string GroupDownloadId(IEnumerable<string> downloadIds)

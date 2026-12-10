@@ -44,7 +44,6 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
         private readonly IRecycleBinProvider _recycleBinProvider;
         private readonly IExtraService _extraService;
         private readonly IDiskProvider _diskProvider;
-        private readonly IHistoryService _historyService;
         private readonly IReleaseService _releaseService;
         private readonly IEventAggregator _eventAggregator;
         private readonly IManageCommandQueue _commandQueueManager;
@@ -104,7 +103,6 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             _recycleBinProvider = recycleBinProvider;
             _extraService = extraService;
             _diskProvider = diskProvider;
-            _historyService = historyService;
             _releaseService = releaseService;
             _eventAggregator = eventAggregator;
             _commandQueueManager = commandQueueManager;
@@ -229,12 +227,6 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                     localTrack.LinkTracks();
 
                     var trackFile = localTrack.ToTrackFile();
-
-                    // A library file keeps the flags it came with (saved, or set in manual import), not this grab's
-                    if (!localTrack.ExistingFile && downloadClientItem?.DownloadId.IsNotNullOrWhiteSpace() == true)
-                    {
-                        trackFile.IndexerFlags = _historyService.MostRecentGrab(downloadClientItem.DownloadId).GetIndexerFlags();
-                    }
 
                     bool copyOnly;
                     switch (importMode)

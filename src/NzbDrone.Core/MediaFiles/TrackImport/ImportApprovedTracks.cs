@@ -203,9 +203,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
                     if (downloadClientItem?.DownloadId.IsNotNullOrWhiteSpace() == true)
                     {
-                        var grabHistory = _historyService.FindByDownloadId(downloadClientItem.DownloadId)
-                            .OrderByDescending(h => h.Date)
-                            .FirstOrDefault(h => h.EventType == EntityHistoryEventType.Grabbed);
+                        var grabHistory = _historyService.MostRecentGrab(downloadClientItem.DownloadId);
 
                         if (Enum.TryParse(grabHistory?.Data.GetValueOrDefault("indexerFlags"), true, out IndexerFlags flags))
                         {
@@ -247,6 +245,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
                         if (previousFile != null)
                         {
+                            // A reimport has no grab of its own: keep the title the file was imported with
+                            trackFile.SceneName = previousFile.SceneName;
                             _mediaFileService.Delete(previousFile, DeleteMediaFileReason.ManualOverride);
                         }
 

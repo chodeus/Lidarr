@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Qualities;
@@ -32,6 +33,9 @@ namespace NzbDrone.Core.Parser.Model
         public bool SceneSource { get; set; }
         public string ReleaseGroup { get; set; }
         public string SceneName { get; set; }
+
+        // Under its artist's folder: already in the library, never a download's file
+        public bool InArtistFolder => Artist != null && Artist.Path.IsNotNullOrWhiteSpace() && Artist.Path.IsParentPath(Path);
 
         public override string ToString()
         {

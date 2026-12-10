@@ -7,6 +7,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
+using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles.TrackImport.Aggregation;
 using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.Music;
@@ -53,7 +54,22 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
         private readonly IIdentificationService _identificationService;
         private readonly IRootFolderService _rootFolderService;
         private readonly IQualityProfileService _qualityProfileService;
+        private readonly IHistoryService _historyService;
         private readonly Logger _logger;
+
+        // Develop's constructor, kept for plugins built against it; without history no file gets a grab title, as in develop
+        public ImportDecisionMaker(IEnumerable<IImportDecisionEngineSpecification<LocalTrack>> trackSpecifications,
+                                   IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>> albumSpecifications,
+                                   IMediaFileService mediaFileService,
+                                   IAudioTagService audioTagService,
+                                   IAugmentingService augmentingService,
+                                   IIdentificationService identificationService,
+                                   IRootFolderService rootFolderService,
+                                   IQualityProfileService qualityProfileService,
+                                   Logger logger)
+            : this(trackSpecifications, albumSpecifications, mediaFileService, audioTagService, augmentingService, identificationService, rootFolderService, qualityProfileService, null, logger)
+        {
+        }
 
         public ImportDecisionMaker(IEnumerable<IImportDecisionEngineSpecification<LocalTrack>> trackSpecifications,
                                    IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>> albumSpecifications,
@@ -63,6 +79,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                                    IIdentificationService identificationService,
                                    IRootFolderService rootFolderService,
                                    IQualityProfileService qualityProfileService,
+                                   IHistoryService historyService,
                                    Logger logger)
         {
             _trackSpecifications = trackSpecifications;
@@ -73,6 +90,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             _identificationService = identificationService;
             _rootFolderService = rootFolderService;
             _qualityProfileService = qualityProfileService;
+            _historyService = historyService;
             _logger = logger;
         }
 
@@ -152,6 +170,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
             var releases = _identificationService.Identify(localTracks, idOverrides, config);
 
+            // Must follow Identify: it re-augments a file already in the library, which clears SceneName
+            SetGrabTitle(localTracks, itemInfo.DownloadClientItem);
+
             var albums = releases.GroupBy(x => x.AlbumRelease?.Album?.Value.ForeignAlbumId);
 
             // group releases that are identified as the same album
@@ -195,6 +216,21 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             }
 
             return decisions;
+        }
+
+        private void SetGrabTitle(List<LocalTrack> localTracks, DownloadClientItem downloadClientItem)
+        {
+            var grab = _historyService?.MostRecentGrab(downloadClientItem?.DownloadId);
+
+            if (grab == null)
+            {
+                return;
+            }
+
+            foreach (var localTrack in localTracks.Where(x => !x.InArtistFolder))
+            {
+                localTrack.SceneName = grab.SourceTitle;
+            }
         }
 
         private void EnsureData(LocalAlbumRelease release)

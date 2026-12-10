@@ -548,7 +548,21 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
             _trackFile.Path = "Linkin Park - 06 - Test";
 
             Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
-                   .Should().Be("Linkin.Park.06.FLAC-LOL");
+                   .Should().Be("Linkin Park - 06 - Test");
+        }
+
+        [TestCase(false, null)]
+        [TestCase(true, "{Original Title}")]
+        public void should_give_each_track_its_own_name_when_tracks_share_a_scene_name(bool renameTracks, string format)
+        {
+            _namingConfig.RenameTracks = renameTracks;
+            _namingConfig.StandardTrackFormat = format ?? _namingConfig.StandardTrackFormat;
+
+            var first = new TrackFile { SceneName = "Linkin Park - Meteora (2003) [FLAC] [WEB]", Path = "01 - Foreword.flac", Quality = _trackFile.Quality };
+            var second = new TrackFile { SceneName = "Linkin Park - Meteora (2003) [FLAC] [WEB]", Path = "02 - Don't Stay.flac", Quality = _trackFile.Quality };
+
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, first).Should().Be("01 - Foreword");
+            Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, second).Should().Be("02 - Don't Stay");
         }
 
         [Test]
@@ -593,7 +607,7 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
             _trackFile.Path = "30 Rock - 01 - Test";
 
             Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
-                   .Should().Be("Linkin Park - Linkin.Park.Meteora.320-LOL - City Sushi");
+                   .Should().Be("Linkin Park - 30 Rock - 01 - Test - City Sushi");
         }
 
         [Test]
@@ -681,7 +695,7 @@ namespace NzbDrone.Core.Test.OrganizerTests.FileNameBuilderTests
             _trackFile.Path = "30 Rock - S01E01 - Test";
 
             Subject.BuildTrackFileName(new List<Track> { _track1 }, _artist, _album, _trackFile)
-                   .Should().Be("30.Rock.S01E01.xvid-LOL");
+                   .Should().Be("30 Rock - S01E01 - Test");
         }
 
         [Test]

@@ -147,7 +147,7 @@ const otherTokens = [
 ];
 
 const originalTokens = [
-  { token: '{Original Title}', example: 'Artist.Name.Album.Name.2018.FLAC-EVOLVE' },
+  { token: '{Original Title}', example: '01 - track name' },
   { token: '{Original Filename}', example: '01 - track name' }
 ];
 

@@ -43,7 +43,7 @@ namespace NzbDrone.Core.Test.OrganizerTests
                 .With(e => e.ArtistId = fakeArtist.Id)
                 .Build();
             var fakeTrackFile = Builder<TrackFile>.CreateNew()
-                .With(s => s.SceneName = filename)
+                .With(s => s.Path = $@"C:\Test\Unsorted\{filename}.flac".AsOsAgnostic())
                 .With(f => f.Artist = fakeArtist)
                 .Build();
 

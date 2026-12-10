@@ -289,21 +289,38 @@ namespace NzbDrone.Core.Music
             _eventAggregator.PublishEvent(new AlbumInfoRefreshedEvent(entity, newChildren, updateChildren, removedChildren));
         }
 
-        private void RescanArtists(List<Artist> artists, bool isNew, CommandTrigger trigger, bool infoUpdated)
+        private List<string> RootFolders()
+        {
+            return _rootFolderService.All().Select(x => x.Path).ToList();
+        }
+
+        // The scan stops at a folder outside every root folder, which would leave the other artists unscanned
+        private bool InRootFolder(string path)
+        {
+            if (_rootFolderService.GetBestRootFolder(path) != null)
+            {
+                return true;
+            }
+
+            _logger.Warn("Not rescanning {0}: it isn't in a root folder", path);
+            return false;
+        }
+
+        private bool HasFilesOutside(int artistId, string path)
+        {
+            return _mediaFileService.GetAllFilesByArtist(artistId).Any(f => !path.IsParentPath(f.Path));
+        }
+
+        private void RescanArtists(List<int> artistIds, List<string> folders, bool isNew, CommandTrigger trigger, bool infoUpdated)
         {
             var rescanAfterRefresh = _configService.RescanAfterRefresh;
             var shouldRescan = true;
             var filter = FilterFilesType.Matched;
-            var folders = _rootFolderService.All().Select(x => x.Path).ToList();
 
             if (isNew)
             {
                 _logger.Trace("Forcing rescan. Reason: New artist added");
                 shouldRescan = true;
-
-                // only rescan artist folders - otherwise it can be super slow for
-                // badly organized / partly matched libraries
-                folders = artists.Select(x => x.Path).ToList();
             }
             else if (rescanAfterRefresh == RescanAfterRefreshType.Never)
             {
@@ -326,11 +343,11 @@ namespace NzbDrone.Core.Music
                 filter = FilterFilesType.Known;
             }
 
-            if (shouldRescan)
+            if (shouldRescan && folders.Any())
             {
                 // some metadata has updated so rescan unmatched
                 // (but don't add new artists to reduce repeated searches against api)
-                _commandQueueManager.Push(new RescanFoldersCommand(folders, filter, false, artists.Select(x => x.Id).ToList()));
+                _commandQueueManager.Push(new RescanFoldersCommand(folders, filter, false, artistIds));
             }
         }
 
@@ -357,7 +374,16 @@ namespace NzbDrone.Core.Music
                 }
             }
 
-            RescanArtists(artists, isNew, trigger, updated);
+            // A merged or deleted artist's files may sit in another artist's folder, and files of an artist outside its folder are
+            // only cleaned up by scanning the root folders; GetArtists throws for a missing id, and so would the scan of a list that names one
+            var stored = _artistService.AllArtistPaths();
+            var rescanIds = artists.Select(a => a.Id).Where(stored.ContainsKey).Distinct().Where(id => InRootFolder(stored[id])).ToList();
+            var scanRootFolders = !artistIds.All(stored.ContainsKey) || rescanIds.Any(id => HasFilesOutside(id, stored[id]));
+
+            // Paths as stored now, in case of a move
+            var folders = scanRootFolders ? RootFolders() : rescanIds.Select(id => stored[id]).ToList();
+
+            RescanArtists(rescanIds, folders, isNew, trigger, updated);
         }
 
         private void UpdateTags(Artist artist)
@@ -447,7 +473,11 @@ namespace NzbDrone.Core.Music
                     }
                 }
 
-                RescanArtists(artists, isNew, trigger, updated);
+                // A full refresh scans the root folders so files outside any artist folder are still found;
+                // the list was read before the refresh, so leave out artists merged away or deleted since
+                var stored = _artistService.AllArtistPaths();
+
+                RescanArtists(artists.Select(a => a.Id).Where(stored.ContainsKey).ToList(), RootFolders(), isNew, trigger, updated);
             }
         }
     }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -335,15 +336,19 @@ namespace NzbDrone.Core.Parser
 
         public void Lookup(List<Tuple<LocalTrack, AcoustId>> files, double threshold)
         {
-            var toLookup = files.Where(x => x.Item2 != null).ToList();
-            if (!toLookup.Any())
+            // AcoustID took 20 fingerprints in one request but refused 30 as too large
+            foreach (var batch in files.Where(x => x.Item2 != null).Chunk(10))
             {
-                return;
-            }
+                var toLookup = batch.ToList();
+                var response = GetResponse(GenerateRequest(toLookup), 3, out var unanswered);
+                ParseResponse(response, toLookup, threshold);
 
-            var request = GenerateRequest(toLookup);
-            var response = GetResponse(request);
-            ParseResponse(response, toLookup, threshold);
+                // The remaining batches would only wait out the same timeout
+                if (unanswered)
+                {
+                    break;
+                }
+            }
         }
 
         public HttpRequest GenerateRequest(List<Tuple<LocalTrack, AcoustId>> toLookup)
@@ -352,7 +357,7 @@ namespace NzbDrone.Core.Parser
                 .WithRateLimit(0.334)
                 .Build();
 
-            var sb = new StringBuilder($"client={_acoustIdApiKey}&format=json&meta=recordingids&batch=1", 2000);
+            var sb = new StringBuilder($"client={_acoustIdApiKey}&format=json&meta=recordings&batch=1", 2000);
             for (var i = 0; i < toLookup.Count; i++)
             {
                 sb.Append($"&duration.{i}={toLookup[i].Item2.Duration:F0}&fingerprint.{i}={toLookup[i].Item2.Fingerprint}");
@@ -370,7 +375,14 @@ namespace NzbDrone.Core.Parser
 
         public LookupResponse GetResponse(HttpRequest request, int retry = 3)
         {
+            return GetResponse(request, retry, out _);
+        }
+
+        // unanswered: the last attempt threw, such as a timeout or a refused connection, rather than getting an answer
+        private LookupResponse GetResponse(HttpRequest request, int retry, out bool unanswered)
+        {
             HttpResponse<LookupResponse> httpResponse;
+            unanswered = false;
 
             try
             {
@@ -379,11 +391,17 @@ namespace NzbDrone.Core.Parser
             catch (UnexpectedHtmlContentException e)
             {
                 _logger.Warn(e, "AcoustId API gave invalid response");
-                return retry > 0 ? GetResponse(request, retry - 1) : null;
+                return retry > 0 ? GetResponse(request, retry - 1, out unanswered) : null;
+            }
+            catch (WebException e) when (e.Status == WebExceptionStatus.Timeout && retry > 0)
+            {
+                _logger.Debug(e, "AcoustId API lookup timed out, retrying once");
+                return GetResponse(request, 0, out unanswered);
             }
             catch (Exception e)
             {
                 _logger.Warn(e, "AcoustId API lookup failed");
+                unanswered = true;
                 return null;
             }
 
@@ -397,7 +415,7 @@ namespace NzbDrone.Core.Parser
                     {
                         _logger.Trace($"Too many requests, retrying in 1s");
                         Thread.Sleep(TimeSpan.FromSeconds(1));
-                        return GetResponse(request, retry - 1);
+                        return GetResponse(request, retry - 1, out unanswered);
                     }
 
                     _logger.Debug($"Webservice error {response.Error.Code}: {response.Error.Message}");
@@ -436,10 +454,12 @@ namespace NzbDrone.Core.Parser
                     _logger.Trace("Found: {0}, {1}, {2}", result.Id, result.Score, string.Join(", ", result.Recordings.Select(x => x.Id)));
                 }
 
-                var ids = fileResponse.Results.Where(x => x.Score > threshold && x.Recordings != null).SelectMany(y => y.Recordings.Select(z => z.Id)).Distinct().ToList();
+                var recordings = fileResponse.Results.Where(x => x.Score > threshold && x.Recordings != null).SelectMany(y => y.Recordings).ToList<AcoustIdRecording>();
+                var ids = recordings.Select(z => z.Id).Distinct().ToList();
                 _logger.Trace("All recordings: {0}", string.Join("\n", ids));
 
                 toLookup[fileResponse.index].Item1.AcoustIdResults = ids;
+                toLookup[fileResponse.index].Item1.AcoustIdRecordings = recordings;
             }
 
             _logger.Debug("Fingerprinting complete.");
@@ -499,9 +519,9 @@ namespace NzbDrone.Core.Parser
             public List<RecordingResult> Recordings { get; set; }
         }
 
-        public class RecordingResult
+        // Develop's public type, kept for plugins; the recording's details come from AcoustIdRecording
+        public class RecordingResult : AcoustIdRecording
         {
-            public string Id { get; set; }
         }
     }
 }

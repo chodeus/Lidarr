@@ -86,7 +86,7 @@ namespace NzbDrone.Core.Test.MediaFiles.MediaFileServiceTests
         }
 
         [Test]
-        public void should_return_each_file_once_when_a_path_is_requested_twice_across_batches()
+        public void should_return_every_file_once_across_two_batches_when_a_path_is_requested_twice()
         {
             var saved = Enumerable.Range(1, 501)
                 .Select(i => new TrackFile { Path = $@"C:\Test\Music\Artist\Album\{i:D4} - Track.flac".AsOsAgnostic(), Quality = new QualityModel(Quality.FLAC) })
@@ -103,7 +103,7 @@ namespace NzbDrone.Core.Test.MediaFiles.MediaFileServiceTests
         public void should_put_the_oldest_saved_row_of_a_file_first()
         {
             var repository = new Mock<IMediaFileRepository>();
-            repository.Setup(s => s.GetFileWithPath(It.IsAny<List<string>>()))
+            repository.Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
                       .Returns(new List<TrackFile>
                       {
                           new TrackFile { Id = 7, Path = DiskPath.Normalize(NormalizationForm.FormC) },
@@ -119,7 +119,7 @@ namespace NzbDrone.Core.Test.MediaFiles.MediaFileServiceTests
         public void should_put_the_mapped_row_of_a_file_before_an_older_unmapped_one()
         {
             var repository = new Mock<IMediaFileRepository>();
-            repository.Setup(s => s.GetFileWithPath(It.IsAny<List<string>>()))
+            repository.Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
                       .Returns(new List<TrackFile>
                       {
                           new TrackFile { Id = 3, AlbumId = 0, Path = DiskPath.Normalize(NormalizationForm.FormD) },
@@ -139,7 +139,7 @@ namespace NzbDrone.Core.Test.MediaFiles.MediaFileServiceTests
             var files = new MediaFileService(repository.Object, Mock.Of<IEventAggregator>(), TestLogger).GetFilesByPaths(new List<string>());
 
             files.Should().BeEmpty();
-            repository.Verify(s => s.GetFileWithPath(It.IsAny<List<string>>()), Times.Never());
+            repository.Verify(s => s.GetFilesByPaths(It.IsAny<List<string>>()), Times.Never());
         }
     }
 }

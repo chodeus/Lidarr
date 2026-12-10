@@ -134,7 +134,7 @@ namespace NzbDrone.Core.Test.MediaFiles
         {
             PosixOnly();
 
-            // An unclean saved path makes the lookup read every row, the sibling's too
+            // The lookup reads every saved path, so the case sibling is a candidate PathEquals must reject
             GivenSavedFile(GrabTitle, @"C:\Test\Music\Artist\\Album\01 - Track.flac".AsOsAgnostic());
             var sibling = GivenSavedFile("Sibling", Path.Combine(_artist.Path, "ALBUM", "01 - Track.flac"));
 
@@ -160,6 +160,22 @@ namespace NzbDrone.Core.Test.MediaFiles
 
             stored.SceneName.Should().Be(GrabTitle);
             stored.DateAdded.Should().Be(oldest.DateAdded);
+            stored.ReleaseGroup.Should().Be("SAVED");
+        }
+
+        [Test]
+        public void should_replace_a_files_clean_and_unclean_saved_rows_keeping_the_older_rows_values()
+        {
+            var unclean = GivenSavedFile(GrabTitle, @"C:\Test\Music\Artist\\Album\01 - Track.flac".AsOsAgnostic());
+            unclean.DateAdded = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            unclean.ReleaseGroup = "SAVED";
+            Db.Update(unclean);
+            GivenSavedFile(null);
+
+            var stored = ReimportedFile(unclean);
+
+            stored.SceneName.Should().Be(GrabTitle);
+            stored.DateAdded.Should().Be(unclean.DateAdded);
             stored.ReleaseGroup.Should().Be("SAVED");
         }
 

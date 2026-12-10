@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -19,6 +20,8 @@ namespace NzbDrone.Core.Test.MediaFiles
     [TestFixture]
     public class MediaFileRepositoryFixture : DbTest<MediaFileRepository, TrackFile>
     {
+        private const string IdPathRead = "\"Id\" AS \"Key\", \"Path\" AS \"Value\"";
+
         private Artist _artist;
         private Album _album;
         private List<AlbumRelease> _releases;
@@ -192,22 +195,38 @@ namespace NzbDrone.Core.Test.MediaFiles
             var path = @"C:\Test\Music\Artíst\Álbum\01 - Tráck.flac".AsOsAgnostic();
             GivenSavedFile(path.Normalize(NormalizationForm.FormD));
 
-            var target = new MemoryTarget { Layout = "${message}" };
-            var rule = new LoggingRule("SqlBuilderExtensions", LogLevel.Trace, target);
-            LogManager.Configuration.LoggingRules.Add(rule);
-            LogManager.ReconfigExistingLoggers();
+            var queries = LoggedQueries(() => Subject.GetFileWithPath(new List<string> { path.Normalize(NormalizationForm.FormC) }).Should().ContainSingle());
 
-            try
-            {
-                Subject.GetFileWithPath(new List<string> { path.Normalize(NormalizationForm.FormC) }).Should().ContainSingle();
-            }
-            finally
-            {
-                LogManager.Configuration.LoggingRules.Remove(rule);
-                LogManager.ReconfigExistingLoggers();
-            }
+            queries.Should().ContainSingle().Which.Should().Contain("WHERE");
+        }
 
-            target.Logs.Should().ContainSingle().Which.Should().Contain("WHERE");
+        [Test]
+        public void get_file_with_path_list_should_load_only_the_matched_row_with_its_tracks_when_a_path_has_no_row()
+        {
+            var saved = GivenSavedFile(@"C:\Test\Music\Artist\\Album\01 - Track.flac".AsOsAgnostic());
+            Db.Insert(Builder<Track>.CreateNew().With(t => t.Id = 0).With(t => t.ForeignTrackId = "unclean-track").With(t => t.TrackFileId = saved.Id).Build());
+            List<TrackFile> files = null;
+
+            var queries = LoggedQueries(() => files = Subject.GetFileWithPath(new List<string> { @"C:\Test\Music\Artist\Album\01 - Track.flac".AsOsAgnostic() }));
+
+            var file = files.Should().ContainSingle().Subject;
+            file.Id.Should().Be(saved.Id);
+            file.Tracks.IsLoaded.Should().BeTrue();
+            file.Tracks.Value.Should().ContainSingle().Which.TrackFileId.Should().Be(saved.Id);
+            queries.Should().ContainSingle(q => q.Contains(IdPathRead));
+            queries.Should().OnlyContain(q => q.Contains("WHERE") || q.Contains(IdPathRead));
+        }
+
+        [Test]
+        public void get_file_with_path_list_should_not_load_a_found_file_again_when_another_path_has_no_row()
+        {
+            var saved = GivenSavedFile(@"C:\Test\Music\Artist\Album\01 - Track.flac".AsOsAgnostic());
+            List<TrackFile> files = null;
+
+            var queries = LoggedQueries(() => files = Subject.GetFileWithPath(new List<string> { saved.Path, @"C:\Test\Music\Artist\Album\02 - Track.flac".AsOsAgnostic() }));
+
+            files.Should().ContainSingle().Which.Id.Should().Be(saved.Id);
+            queries.Should().HaveCount(2).And.ContainSingle(q => q.Contains(IdPathRead));
         }
 
         [Test]
@@ -322,6 +341,26 @@ namespace NzbDrone.Core.Test.MediaFiles
             VerifyEagerLoaded(files);
 
             files.Should().HaveCount(4);
+        }
+
+        private static List<string> LoggedQueries(Action read)
+        {
+            var target = new MemoryTarget { Layout = "${message}" };
+            var rule = new LoggingRule("SqlBuilderExtensions", LogLevel.Trace, target);
+            LogManager.Configuration.LoggingRules.Add(rule);
+            LogManager.ReconfigExistingLoggers();
+
+            try
+            {
+                read();
+            }
+            finally
+            {
+                LogManager.Configuration.LoggingRules.Remove(rule);
+                LogManager.ReconfigExistingLoggers();
+            }
+
+            return target.Logs.ToList();
         }
 
         private TrackFile GivenSavedFile(string path)

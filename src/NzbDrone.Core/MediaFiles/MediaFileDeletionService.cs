@@ -157,17 +157,11 @@ namespace NzbDrone.Core.MediaFiles
 
                 if (_configService.DeleteEmptyFolders)
                 {
-                    var artist = message.Album.Artist.Value;
-                    var albumFolder = message.TrackFilesToDelete.FirstOrDefault()?.Path.GetParentPath();
+                    var artistPath = message.Album.Artist.Value.Path;
 
-                    // An artist whose albums never had files may have no folder on disk
-                    if (_diskProvider.FolderExists(artist.Path) && _diskProvider.GetFiles(artist.Path, true).Empty())
+                    foreach (var folder in files.Select(f => f.Path.GetParentPath()).Distinct())
                     {
-                        _diskProvider.DeleteFolder(artist.Path, true);
-                    }
-                    else if (albumFolder.IsNotNullOrWhiteSpace() && _diskProvider.FolderExists(albumFolder) && _diskProvider.GetFiles(albumFolder, true).Empty())
-                    {
-                        _diskProvider.RemoveEmptySubfolders(albumFolder);
+                        DeleteEmptyParentFolders(folder, artistPath);
                     }
                 }
 
@@ -178,24 +172,37 @@ namespace NzbDrone.Core.MediaFiles
         [EventHandleOrder(EventHandleOrder.Last)]
         public void Handle(TrackFileDeletedEvent message)
         {
-            if (message.Reason == DeleteMediaFileReason.Upgrade)
+            if (!_configService.DeleteEmptyFolders || message.Reason == DeleteMediaFileReason.MissingFromDisk)
             {
                 return;
             }
 
-            if (_configService.DeleteEmptyFolders)
-            {
-                var artist = message.TrackFile.Artist.Value;
-                var albumFolder = message.TrackFile.Path.GetParentPath();
+            DeleteEmptyParentFolders(message.TrackFile.Path.GetParentPath(), message.TrackFile.Artist.Value.Path);
+        }
 
-                if (_diskProvider.GetFiles(artist.Path, true).Empty())
+        // Only the deleted files' own folders, up to the artist folder
+        private void DeleteEmptyParentFolders(string folder, string artistPath)
+        {
+            try
+            {
+                while (folder.PathEquals(artistPath) || artistPath.IsParentPath(folder))
                 {
-                    _diskProvider.DeleteFolder(artist.Path, true);
+                    if (_diskProvider.FolderExists(folder))
+                    {
+                        if (!_diskProvider.FolderEmpty(folder))
+                        {
+                            return;
+                        }
+
+                        _diskProvider.DeleteFolder(folder, false);
+                    }
+
+                    folder = folder.GetParentPath();
                 }
-                else if (_diskProvider.GetFiles(albumFolder, true).Empty())
-                {
-                    _diskProvider.RemoveEmptySubfolders(albumFolder);
-                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Unable to delete empty folder {0}", folder);
             }
         }
     }

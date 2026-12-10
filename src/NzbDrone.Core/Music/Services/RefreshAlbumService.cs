@@ -97,7 +97,7 @@ namespace NzbDrone.Core.Music
 
             if (tuple.Item2.AlbumReleases.Value.Count == 0)
             {
-                _logger.Debug($"{local} has no valid releases, removing.");
+                _logger.Debug($"{local} has no valid releases");
                 return result;
             }
 
@@ -155,6 +155,18 @@ namespace NzbDrone.Core.Music
                 !_mediaFileService.GetFilesByAlbum(local.Id).Any();
         }
 
+        protected override void MarkMissingFromSource(Album local)
+        {
+            if (local.MetadataMissingSince.HasValue)
+            {
+                return;
+            }
+
+            local.MetadataMissingSince = DateTime.UtcNow;
+            _albumService.UpdateMetadataMissingSince(new List<Album> { local });
+            PublishEntityUpdatedEvent(local);
+        }
+
         protected override void LogProgress(Album local)
         {
             _logger.ProgressInfo("Updating Info for Album '{0}' [{1}]", local.Title, local.ForeignAlbumId);
@@ -177,8 +189,9 @@ namespace NzbDrone.Core.Music
             {
                 result = UpdateResult.UpdateTags;
             }
-            else if (!local.Equals(remote))
+            else if (!local.Equals(remote) || local.MetadataMissingSince.HasValue)
             {
+                // Clearing the missing date is an update too, so the change is published
                 result = UpdateResult.Standard;
             }
             else
@@ -199,6 +212,7 @@ namespace NzbDrone.Core.Music
 
             local.ArtistMetadataId = remote.ArtistMetadata.Value.Id;
             local.LastInfoSync = DateTime.UtcNow;
+            local.MetadataMissingSince = null;
             local.AlbumReleases = new List<AlbumRelease>();
 
             return result;

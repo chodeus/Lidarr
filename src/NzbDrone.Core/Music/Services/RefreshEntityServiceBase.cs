@@ -69,6 +69,10 @@ namespace NzbDrone.Core.Music
             return true;
         }
 
+        protected virtual void MarkMissingFromSource(TEntity local)
+        {
+        }
+
         protected abstract UpdateResult UpdateEntity(TEntity local, TEntity remote);
 
         protected virtual UpdateResult MoveEntity(TEntity local, TEntity remote)
@@ -131,7 +135,8 @@ namespace NzbDrone.Core.Music
                 }
                 else
                 {
-                    _logger.Error($"{typeof(TEntity).Name} {local} was not found, it may have been removed from Metadata sources.");
+                    _logger.Error($"{typeof(TEntity).Name} {local} is no longer available from the metadata source and is kept until you delete it");
+                    MarkMissingFromSource(local);
                     return false;
                 }
             }

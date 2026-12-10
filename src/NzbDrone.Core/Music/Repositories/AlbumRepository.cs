@@ -24,6 +24,13 @@ namespace NzbDrone.Core.Music
         List<Album> ArtistAlbumsBetweenDates(Artist artist, DateTime startDate, DateTime endDate, bool includeUnmonitored);
         void SetMonitoredFlat(Album album, bool monitored);
         void SetMonitored(IEnumerable<int> ids, bool monitored);
+
+        // A default body keeps implementations built against develop working.
+        List<Album> GetAlbumsMissingFromMetadataWithoutFiles()
+        {
+            return new List<Album>();
+        }
+
         Album FindAlbumByRelease(string albumReleaseId);
         Album FindAlbumByTrack(int trackId);
         List<Album> GetArtistAlbumsWithFiles(Artist artist);
@@ -200,6 +207,25 @@ namespace NzbDrone.Core.Music
             var albums = ids.Select(x => new Album { Id = x, Monitored = monitored }).ToList();
             SetFields(albums, p => p.Monitored);
         }
+
+        // x.Id == null is converted to SQL, so warning incorrect
+#pragma warning disable CS0472
+        public List<Album> GetAlbumsMissingFromMetadataWithoutFiles()
+        {
+            // The artist names come in the same query, for the health check that lists these albums
+            var builder = new SqlBuilder(_database.DatabaseType)
+                    .LeftJoin<Album, ArtistMetadata>((a, m) => a.ArtistMetadataId == m.Id)
+                    .LeftJoin<Album, TrackFile>((a, f) => a.Id == f.AlbumId)
+                    .Where<Album>(a => a.MetadataMissingSince != null)
+                    .Where<TrackFile>(f => f.Id == null);
+
+            return _database.QueryJoined<Album, ArtistMetadata>(builder, (album, metadata) =>
+                    {
+                        album.ArtistMetadata = metadata;
+                        return album;
+                    }).ToList();
+        }
+#pragma warning restore CS0472
 
         public Album FindByTitle(int artistMetadataId, string title)
         {

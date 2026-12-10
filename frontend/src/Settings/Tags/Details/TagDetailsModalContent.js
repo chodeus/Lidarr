@@ -25,6 +25,7 @@ function TagDetailsModalContent(props) {
     downloadClients,
     autoTags,
     taggingProfiles,
+    metadataSourceProfiles,
     rootFolders,
     onModalClose,
     onDeleteTagPress
@@ -228,6 +229,22 @@ function TagDetailsModalContent(props) {
         }
 
         {
+          metadataSourceProfiles.length ?
+            <FieldSet legend={translate('MetadataSourceProfiles')}>
+              {
+                metadataSourceProfiles.map((item) => {
+                  return (
+                    <div key={item.id}>
+                      {item.name}
+                    </div>
+                  );
+                })
+              }
+            </FieldSet> :
+            null
+        }
+
+        {
           rootFolders.length ?
             <FieldSet legend={translate('RootFolders')}>
               {
@@ -279,6 +296,7 @@ TagDetailsModalContent.propTypes = {
   downloadClients: PropTypes.arrayOf(PropTypes.object).isRequired,
   autoTags: PropTypes.arrayOf(PropTypes.object).isRequired,
   taggingProfiles: PropTypes.arrayOf(PropTypes.object).isRequired,
+  metadataSourceProfiles: PropTypes.arrayOf(PropTypes.object).isRequired,
   rootFolders: PropTypes.arrayOf(PropTypes.object).isRequired,
   onModalClose: PropTypes.func.isRequired,
   onDeleteTagPress: PropTypes.func.isRequired

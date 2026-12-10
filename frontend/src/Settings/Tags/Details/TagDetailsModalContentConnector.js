@@ -101,6 +101,14 @@ function createMatchingTaggingProfilesSelector() {
   );
 }
 
+function createMatchingMetadataSourceProfilesSelector() {
+  return createSelector(
+    (state, { metadataSourceProfileIds }) => metadataSourceProfileIds,
+    (state) => state.settings.metadataSourceProfiles.items,
+    findMatchingItems
+  );
+}
+
 function createMatchingRootFoldersSelector() {
   return createSelector(
     (state, { rootFolderIds }) => rootFolderIds,
@@ -120,8 +128,9 @@ function createMapStateToProps() {
     createMatchingDownloadClientsSelector(),
     createMatchingAutoTagsSelector(),
     createMatchingTaggingProfilesSelector(),
+    createMatchingMetadataSourceProfilesSelector(),
     createMatchingRootFoldersSelector(),
-    (artist, delayProfiles, importLists, notifications, releaseProfiles, indexers, downloadClients, autoTags, taggingProfiles, rootFolders) => {
+    (artist, delayProfiles, importLists, notifications, releaseProfiles, indexers, downloadClients, autoTags, taggingProfiles, metadataSourceProfiles, rootFolders) => {
       return {
         artist,
         delayProfiles,
@@ -132,6 +141,7 @@ function createMapStateToProps() {
         downloadClients,
         autoTags,
         taggingProfiles,
+        metadataSourceProfiles,
         rootFolders
       };
     }

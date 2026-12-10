@@ -1,4 +1,6 @@
-﻿using System.Text;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using MonoTorrent;
 using NLog;
 
@@ -7,6 +9,9 @@ namespace NzbDrone.Core.MediaFiles.TorrentInfo
     public interface ITorrentFileInfoReader
     {
         string GetHashFromTorrentFile(byte[] fileContents);
+
+        // Default keeps implementations compiled against develop loading; when it throws, the grab-time file check is skipped and the grab goes ahead
+        List<string> GetFileNamesFromTorrentFile(byte[] fileContents) => throw new NotSupportedException();
     }
 
     public class TorrentFileInfoReader : ITorrentFileInfoReader
@@ -26,7 +31,20 @@ namespace NzbDrone.Core.MediaFiles.TorrentInfo
             }
             catch
             {
-                _logger.Trace("Invalid torrent file contents: {0}", Encoding.ASCII.GetString(fileContents));
+                _logger.Trace("Invalid torrent file ({0} bytes)", fileContents.Length);
+                throw;
+            }
+        }
+
+        public List<string> GetFileNamesFromTorrentFile(byte[] fileContents)
+        {
+            try
+            {
+                return Torrent.Load(fileContents).Files.Select(f => f.Path).ToList();
+            }
+            catch
+            {
+                _logger.Trace("Invalid torrent file ({0} bytes)", fileContents.Length);
                 throw;
             }
         }

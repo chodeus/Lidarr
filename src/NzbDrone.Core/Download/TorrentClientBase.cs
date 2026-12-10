@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Threading.Tasks;
 using MonoTorrent;
@@ -11,6 +13,7 @@ using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.Indexers;
 using NzbDrone.Core.Localization;
+using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.TorrentInfo;
 using NzbDrone.Core.Organizer;
 using NzbDrone.Core.Parser.Model;
@@ -22,8 +25,16 @@ namespace NzbDrone.Core.Download
     public abstract class TorrentClientBase<TSettings> : DownloadClientBase<TSettings>
         where TSettings : IProviderConfig, new()
     {
+        private static readonly List<KeyValuePair<FailDownloads, string>> UnsafeFileRejections = new()
+        {
+            new(FailDownloads.PotentiallyDangerous, "Found potentially dangerous files with extensions"),
+            new(FailDownloads.Executables, "Found executables with extensions"),
+            new(FailDownloads.UserDefinedExtensions, "Found files with user defined rejected extensions")
+        };
+
         protected readonly IHttpClient _httpClient;
         private readonly IBlocklistService _blocklistService;
+
         protected readonly ITorrentFileInfoReader _torrentFileInfoReader;
 
         protected TorrentClientBase(ITorrentFileInfoReader torrentFileInfoReader,
@@ -69,7 +80,8 @@ namespace NzbDrone.Core.Download
                 magnetUrl = torrentInfo.MagnetUrl;
             }
 
-            if (PreferTorrentFile)
+            // The file list can only be checked from a torrent file, so fetch that first while the check is on
+            if (PreferTorrentFile || GetGrabTimeFailDownloads(indexer).Count > 0)
             {
                 if (torrentUrl.IsNotNullOrWhiteSpace())
                 {
@@ -77,9 +89,13 @@ namespace NzbDrone.Core.Download
                     {
                         return await DownloadFromWebUrl(remoteAlbum, indexer, torrentUrl);
                     }
+                    catch (ReleaseBlockedException)
+                    {
+                        throw;
+                    }
                     catch (Exception ex)
                     {
-                        if (!magnetUrl.IsNullOrWhiteSpace())
+                        if (magnetUrl.IsNullOrWhiteSpace())
                         {
                             throw;
                         }
@@ -200,6 +216,7 @@ namespace NzbDrone.Core.Download
             var hash = _torrentFileInfoReader.GetHashFromTorrentFile(torrentFile);
 
             EnsureReleaseIsNotBlocklisted(remoteAlbum, indexer, hash);
+            EnsureTorrentDoesNotContainRejectedFiles(remoteAlbum, indexer, torrentFile);
 
             var actualHash = AddFromTorrentFile(remoteAlbum, hash, filename, torrentFile);
 
@@ -244,6 +261,63 @@ namespace NzbDrone.Core.Download
             }
 
             return actualHash;
+        }
+
+        private HashSet<FailDownloads> GetGrabTimeFailDownloads(IIndexer indexer)
+        {
+            var indexerSettings = indexer?.Definition?.Settings as ITorrentIndexerSettings;
+
+            if (indexerSettings?.RejectTorrentFilesWithBlockedExtensionsWhileGrabbing != true || indexerSettings.FailDownloads == null)
+            {
+                return new HashSet<FailDownloads>();
+            }
+
+            return indexerSettings.FailDownloads.Select(f => (FailDownloads)f).ToHashSet();
+        }
+
+        private void EnsureTorrentDoesNotContainRejectedFiles(RemoteAlbum remoteAlbum, IIndexer indexer, byte[] torrentFile)
+        {
+            var failDownloads = GetGrabTimeFailDownloads(indexer);
+
+            if (failDownloads.Count == 0)
+            {
+                return;
+            }
+
+            List<string> fileNames;
+
+            try
+            {
+                fileNames = _torrentFileInfoReader.GetFileNamesFromTorrentFile(torrentFile);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Unable to parse file list from torrent for '{0}', skipping file extension check", remoteAlbum.Release.Title);
+                return;
+            }
+
+            ValidateFileNames(remoteAlbum, fileNames, failDownloads);
+        }
+
+        private void ValidateFileNames(RemoteAlbum remoteAlbum, List<string> fileNames, HashSet<FailDownloads> failDownloads)
+        {
+            var unsafeFiles = FileExtensions.FindUnsafeExtensions(fileNames, _configService.UserRejectedExtensions);
+
+            var rejections = UnsafeFileRejections.Where(r => failDownloads.Contains(r.Key) && unsafeFiles.ContainsKey(r.Key))
+                                                 .Select(r => $"{r.Value}: {string.Join(", ", unsafeFiles[r.Key])}")
+                                                 .ToList();
+
+            if (rejections.Count == 0)
+            {
+                return;
+            }
+
+            var rejection = $"Caution:{Environment.NewLine}{string.Join(Environment.NewLine, rejections)}";
+
+            _logger.Warn("Torrent for '{0}' rejected: {1}. Blocklisting release.", remoteAlbum.Release.Title, rejection);
+            _blocklistService.Block(remoteAlbum, rejection);
+
+            throw new ReleaseBlockedException(remoteAlbum.Release, rejection);
         }
 
         private void EnsureReleaseIsNotBlocklisted(RemoteAlbum remoteAlbum, IIndexer indexer, string hash)

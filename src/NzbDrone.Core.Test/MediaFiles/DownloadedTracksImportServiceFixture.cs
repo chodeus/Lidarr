@@ -9,6 +9,8 @@ using Moq;
 using NUnit.Framework;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Core.Configuration;
+using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Download.TrackedDownloads;
 using NzbDrone.Core.MediaFiles;
@@ -402,6 +404,106 @@ namespace NzbDrone.Core.Test.MediaFiles
 
             result.Count.Should().Be(1);
             result.First().Result.Should().Be(ImportResultType.Rejected);
+        }
+
+        [TestCase(new[] { ".exe" }, new[] { ImportRejectionReason.ExecutableFile })]
+        [TestCase(new[] { ".lnk" }, new[] { ImportRejectionReason.DangerousFile })]
+        [TestCase(new[] { ".ps1" }, new[] { ImportRejectionReason.DangerousFile })]
+        [TestCase(new[] { ".exe", ".lnk" }, new[] { ImportRejectionReason.DangerousFile, ImportRejectionReason.ExecutableFile })]
+        public void should_return_rejection_reasons_for_unsafe_files(string[] extensions, ImportRejectionReason[] reasons)
+        {
+            var result = ProcessFolderHolding(extensions);
+
+            result.Should().ContainSingle();
+            result.First().ImportDecision.Rejections.Cast<ImportRejection>().Select(r => r.RejectionReason).Should().Equal(reasons);
+        }
+
+        [TestCase("xyz", ".xyz")]
+        [TestCase(".nfo, .XYZ", ".xyz")]
+        public void should_reject_files_with_user_rejected_extensions(string userRejectedExtensions, string extension)
+        {
+            Mocker.GetMock<IConfigService>()
+                .SetupGet(s => s.UserRejectedExtensions)
+                .Returns(userRejectedExtensions);
+
+            var result = ProcessFolderHolding(new[] { extension });
+
+            result.Should().ContainSingle();
+            result.First().ImportDecision.Rejections.Cast<ImportRejection>().Select(r => r.RejectionReason).Should().Equal(ImportRejectionReason.UserRejectedExtension);
+        }
+
+        [Test]
+        public void should_not_reject_unlisted_extensions_when_no_user_rejected_extensions_are_set()
+        {
+            var result = ProcessFolderHolding(new[] { ".xyz" });
+
+            result.SelectMany(r => r.ImportDecision?.Rejections ?? Enumerable.Empty<Rejection>()).OfType<ImportRejection>().Should().BeEmpty();
+        }
+
+        [Test]
+        public void should_put_an_unsafe_file_ahead_of_rejected_audio()
+        {
+            GivenValidArtist();
+
+            var path = @"C:\Test\Unsorted\Artist.Title-Album.Title.2017-Lidarr".AsOsAgnostic();
+            var rejectedTrack = new ImportDecision<LocalTrack>(new LocalTrack { Path = _audioFiles.First() }, new Rejection("Album match is not close enough"));
+
+            Mocker.GetMock<IDiskProvider>()
+                .Setup(s => s.FolderExists(path))
+                .Returns(true);
+
+            Mocker.GetMock<IDiskProvider>()
+                .Setup(s => s.GetDirectoryInfo(It.IsAny<string>()))
+                .Returns(DiskProvider.GetDirectoryInfo(path));
+
+            Mocker.GetMock<IMakeImportDecision>()
+                .Setup(v => v.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerInfo>(), It.IsAny<ImportDecisionMakerConfig>()))
+                .Returns(new List<ImportDecision<LocalTrack>> { rejectedTrack });
+
+            Mocker.GetMock<IImportApprovedTracks>()
+                .Setup(s => s.Import(It.IsAny<List<ImportDecision<LocalTrack>>>(), true, null, ImportMode.Auto))
+                .Returns(new List<ImportResult> { new ImportResult(rejectedTrack, "Album match is not close enough") });
+
+            Mocker.GetMock<IDiskProvider>()
+                .Setup(s => s.GetFiles(It.IsAny<string>(), true))
+                .Returns(new[] { _audioFiles.First(), _audioFiles.First().Replace(".ext", ".exe") });
+
+            var result = Subject.ProcessPath(path);
+
+            result.Should().HaveCount(2);
+            result[0].ImportDecision.Item.Should().BeNull();
+            result[0].ImportDecision.Rejections.Cast<ImportRejection>().Select(r => r.RejectionReason).Should().Equal(ImportRejectionReason.ExecutableFile);
+            result[1].ImportDecision.Should().BeSameAs(rejectedTrack);
+        }
+
+        private List<ImportResult> ProcessFolderHolding(string[] extensions)
+        {
+            GivenValidArtist();
+
+            var path = @"C:\Test\Unsorted\Artist.Title-Album.Title.2017-Lidarr".AsOsAgnostic();
+            var imported = new List<ImportDecision<LocalTrack>>();
+
+            Mocker.GetMock<IDiskProvider>()
+                .Setup(s => s.FolderExists(path))
+                .Returns(true);
+
+            Mocker.GetMock<IDiskProvider>()
+                .Setup(s => s.GetDirectoryInfo(It.IsAny<string>()))
+                .Returns(DiskProvider.GetDirectoryInfo(path));
+
+            Mocker.GetMock<IMakeImportDecision>()
+                .Setup(v => v.GetImportDecisions(It.IsAny<List<IFileInfo>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerInfo>(), It.IsAny<ImportDecisionMakerConfig>()))
+                .Returns(imported);
+
+            Mocker.GetMock<IImportApprovedTracks>()
+                .Setup(s => s.Import(It.IsAny<List<ImportDecision<LocalTrack>>>(), true, null, ImportMode.Auto))
+                .Returns(imported.Select(i => new ImportResult(i)).ToList());
+
+            Mocker.GetMock<IDiskProvider>()
+                .Setup(s => s.GetFiles(It.IsAny<string>(), true))
+                .Returns(extensions.Select(e => _audioFiles.First().Replace(".ext", e)).ToArray());
+
+            return Subject.ProcessPath(path);
         }
 
         private void VerifyNoImport()

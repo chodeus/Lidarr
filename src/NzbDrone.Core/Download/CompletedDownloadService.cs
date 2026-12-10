@@ -33,7 +33,21 @@ namespace NzbDrone.Core.Download
         private readonly IProvideImportItemService _provideImportItemService;
         private readonly IParsingService _parsingService;
         private readonly ITrackedDownloadAlreadyImported _trackedDownloadAlreadyImported;
+        private readonly IRejectedImportService _rejectedImportService;
         private readonly Logger _logger;
+
+        // Develop's constructor, kept for plugins built against it; import rejections only warn, as in develop
+        public CompletedDownloadService(IEventAggregator eventAggregator,
+                                        IHistoryService historyService,
+                                        IProvideImportItemService provideImportItemService,
+                                        IDownloadedTracksImportService downloadedTracksImportService,
+                                        IArtistService artistService,
+                                        IParsingService parsingService,
+                                        ITrackedDownloadAlreadyImported trackedDownloadAlreadyImported,
+                                        Logger logger)
+            : this(eventAggregator, historyService, provideImportItemService, downloadedTracksImportService, artistService, parsingService, trackedDownloadAlreadyImported, null, logger)
+        {
+        }
 
         public CompletedDownloadService(IEventAggregator eventAggregator,
                                         IHistoryService historyService,
@@ -42,6 +56,7 @@ namespace NzbDrone.Core.Download
                                         IArtistService artistService,
                                         IParsingService parsingService,
                                         ITrackedDownloadAlreadyImported trackedDownloadAlreadyImported,
+                                        IRejectedImportService rejectedImportService,
                                         Logger logger)
         {
             _eventAggregator = eventAggregator;
@@ -51,6 +66,7 @@ namespace NzbDrone.Core.Download
             _artistService = artistService;
             _parsingService = parsingService;
             _trackedDownloadAlreadyImported = trackedDownloadAlreadyImported;
+            _rejectedImportService = rejectedImportService;
             _logger = logger;
         }
 
@@ -139,22 +155,40 @@ namespace NzbDrone.Core.Download
                 return;
             }
 
-            if (importResults.Count == 1)
-            {
-                var firstResult = importResults.First();
-
-                if (firstResult.Result == ImportResultType.Rejected && firstResult.ImportDecision.Item == null)
-                {
-                    trackedDownload.Warn(new TrackedDownloadStatusMessage(firstResult.Errors.First(), new List<string>()));
-
-                    return;
-                }
-            }
-
+            var folderRejection = importResults.FirstOrDefault(r => r.Result == ImportResultType.Rejected && r.ImportDecision.Item == null);
             var statusMessages = new List<TrackedDownloadStatusMessage>
                                  {
                                     new TrackedDownloadStatusMessage("One or more tracks expected in this release were not imported or missing from the release", new List<string>())
                                  };
+
+            if (folderRejection != null && importResults.None(r => r.Result == ImportResultType.Imported))
+            {
+                var processed = _rejectedImportService?.Process(trackedDownload, folderRejection) ?? false;
+
+                if (trackedDownload.State == TrackedDownloadState.DownloadFailedPending)
+                {
+                    return;
+                }
+
+                // An unsafe file the indexer doesn't fail downloads for only adds a caution: rejected tracks still fail the import, as before
+                if (importResults.Any(r => r.ImportDecision.Item != null))
+                {
+                    statusMessages.Add(new TrackedDownloadStatusMessage(folderRejection.Errors.First(), new List<string>()));
+                }
+                else
+                {
+                    if (!processed)
+                    {
+                        trackedDownload.Warn(new TrackedDownloadStatusMessage(folderRejection.Errors.First(), new List<string>()));
+                    }
+                    else
+                    {
+                        SetStateToImportBlocked(trackedDownload);
+                    }
+
+                    return;
+                }
+            }
 
             if (importResults.Any(c => c.Result != ImportResultType.Imported))
             {

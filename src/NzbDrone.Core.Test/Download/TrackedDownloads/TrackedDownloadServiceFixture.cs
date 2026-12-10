@@ -4,9 +4,11 @@ using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.Download;
+using NzbDrone.Core.Download.History;
 using NzbDrone.Core.Download.TrackedDownloads;
 using NzbDrone.Core.History;
 using NzbDrone.Core.Indexers;
+using NzbDrone.Core.IndexerSearch.Definitions;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Music.Events;
 using NzbDrone.Core.Parser;
@@ -32,6 +34,129 @@ namespace NzbDrone.Core.Test.Download.TrackedDownloads
                      AlbumId = 4,
                 }
                 });
+        }
+
+        private void GivenGrabHistory(bool withIndexerFlags)
+        {
+            var data = new Dictionary<string, string> { { "indexer", "Test Indexer" } };
+
+            if (withIndexerFlags)
+            {
+                data.Add("indexerFlags", (IndexerFlags.Freeleech | IndexerFlags.Internal).ToString());
+            }
+
+            Mocker.GetMock<IHistoryService>()
+                .Setup(s => s.FindByDownloadId("35238"))
+                .Returns(new List<EntityHistory>
+                {
+                    new EntityHistory
+                    {
+                        DownloadId = "35238",
+                        EventType = EntityHistoryEventType.Grabbed,
+                        SourceTitle = "Audio Artist - Audio Album [2018 - FLAC]",
+                        ArtistId = 5,
+                        AlbumId = 4,
+                        Data = data
+                    }
+                });
+
+            Mocker.GetMock<IDownloadHistoryService>()
+                .Setup(s => s.GetLatestDownloadHistoryItem("35238"))
+                .Returns(new DownloadHistory { EventType = DownloadHistoryEventType.DownloadImported, IndexerId = 0 });
+
+            Mocker.GetMock<IDownloadHistoryService>()
+                .Setup(s => s.GetLatestGrab("35238"))
+                .Returns(new DownloadHistory { EventType = DownloadHistoryEventType.DownloadGrabbed, IndexerId = 7 });
+        }
+
+        private TrackedDownload GivenTrackedTorrent(string title = "The torrent release folder")
+        {
+            var client = new DownloadClientDefinition
+            {
+                Id = 1,
+                Protocol = nameof(TorrentDownloadProtocol)
+            };
+
+            var item = new DownloadClientItem
+            {
+                Title = title,
+                DownloadId = "35238",
+                DownloadClientInfo = new DownloadClientItemClientInfo
+                {
+                    Protocol = client.Protocol,
+                    Id = client.Id,
+                    Name = client.Name
+                }
+            };
+
+            return Subject.TrackDownload(client, item);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void should_set_release_indexer_from_grab_history(bool withIndexerFlags)
+        {
+            GivenGrabHistory(withIndexerFlags);
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<int>(), It.IsAny<IEnumerable<int>>()))
+                  .Returns<ParsedAlbumInfo, int, IEnumerable<int>>((info, _, _) => new RemoteAlbum
+                  {
+                      Artist = new Artist { Id = 5 },
+                      Albums = new List<Album> { new Album { Id = 4 } },
+                      ParsedAlbumInfo = info
+                  });
+
+            var release = GivenTrackedTorrent().RemoteAlbum.Release;
+
+            release.Should().NotBeNull();
+            release.IndexerId.Should().Be(7);
+            release.Indexer.Should().Be("Test Indexer");
+            release.Title.Should().Be("Audio Artist - Audio Album [2018 - FLAC]");
+            release.IndexerFlags.Should().Be(withIndexerFlags ? IndexerFlags.Freeleech | IndexerFlags.Internal : 0);
+        }
+
+        [Test]
+        public void should_title_the_release_after_the_grab_when_the_client_title_differs()
+        {
+            GivenGrabHistory(true);
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<SearchCriteriaBase>()))
+                  .Returns<ParsedAlbumInfo, SearchCriteriaBase>((info, _) => new RemoteAlbum
+                  {
+                      Artist = new Artist { Id = 5 },
+                      Albums = new List<Album> { new Album { Id = 4 } },
+                      ParsedAlbumInfo = info
+                  });
+
+            var release = GivenTrackedTorrent("Audio Artist - Audio Album [2018 - MP3-320]").RemoteAlbum.Release;
+
+            release.Title.Should().Be("Audio Artist - Audio Album [2018 - FLAC]");
+        }
+
+        [Test]
+        public void should_keep_the_grabbed_release_when_a_tracked_download_is_remapped()
+        {
+            GivenGrabHistory(true);
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<SearchCriteriaBase>()))
+                  .Returns<ParsedAlbumInfo, SearchCriteriaBase>((info, _) => new RemoteAlbum
+                  {
+                      Artist = new Artist { Id = 5 },
+                      Albums = new List<Album> { new Album { Id = 4 } },
+                      ParsedAlbumInfo = info
+                  });
+
+            GivenTrackedTorrent("Audio Artist - Audio Album [2018 - FLAC]");
+
+            Subject.Handle(new AlbumDeletedEvent(new Album { Id = 4 }, false, false));
+
+            var release = Subject.GetTrackedDownloads().Single().RemoteAlbum.Release;
+
+            release.Should().NotBeNull();
+            release.IndexerId.Should().Be(7);
         }
 
         [Test]

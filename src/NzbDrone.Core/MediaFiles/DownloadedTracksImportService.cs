@@ -7,8 +7,10 @@ using NLog;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.EnvironmentInfo;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Core.Configuration;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
+using NzbDrone.Core.Indexers;
 using NzbDrone.Core.MediaFiles.Events;
 using NzbDrone.Core.MediaFiles.TrackImport;
 using NzbDrone.Core.Messaging.Events;
@@ -27,6 +29,13 @@ namespace NzbDrone.Core.MediaFiles
 
     public class DownloadedTracksImportService : IDownloadedTracksImportService
     {
+        private static readonly List<KeyValuePair<FailDownloads, ImportRejection>> UnsafeFileRejections = new()
+        {
+            new(FailDownloads.PotentiallyDangerous, new ImportRejection(ImportRejectionReason.DangerousFile, "Caution: Found potentially dangerous file")),
+            new(FailDownloads.Executables, new ImportRejection(ImportRejectionReason.ExecutableFile, "Caution: Found executable file")),
+            new(FailDownloads.UserDefinedExtensions, new ImportRejection(ImportRejectionReason.UserRejectedExtension, "Caution: Found file with user defined rejected extension"))
+        };
+
         private readonly IDiskProvider _diskProvider;
         private readonly IDiskScanService _diskScanService;
         private readonly IArtistService _artistService;
@@ -35,7 +44,22 @@ namespace NzbDrone.Core.MediaFiles
         private readonly IImportApprovedTracks _importApprovedTracks;
         private readonly IEventAggregator _eventAggregator;
         private readonly IRuntimeInfo _runtimeInfo;
+        private readonly IConfigService _configService;
         private readonly Logger _logger;
+
+        // Develop's constructor, kept for plugins built against it; user defined extensions are not checked
+        public DownloadedTracksImportService(IDiskProvider diskProvider,
+                                             IDiskScanService diskScanService,
+                                             IArtistService artistService,
+                                             IParsingService parsingService,
+                                             IMakeImportDecision importDecisionMaker,
+                                             IImportApprovedTracks importApprovedTracks,
+                                             IEventAggregator eventAggregator,
+                                             IRuntimeInfo runtimeInfo,
+                                             Logger logger)
+            : this(diskProvider, diskScanService, artistService, parsingService, importDecisionMaker, importApprovedTracks, eventAggregator, runtimeInfo, null, logger)
+        {
+        }
 
         public DownloadedTracksImportService(IDiskProvider diskProvider,
                                              IDiskScanService diskScanService,
@@ -45,6 +69,7 @@ namespace NzbDrone.Core.MediaFiles
                                              IImportApprovedTracks importApprovedTracks,
                                              IEventAggregator eventAggregator,
                                              IRuntimeInfo runtimeInfo,
+                                             IConfigService configService,
                                              Logger logger)
         {
             _diskProvider = diskProvider;
@@ -55,6 +80,7 @@ namespace NzbDrone.Core.MediaFiles
             _importApprovedTracks = importApprovedTracks;
             _eventAggregator = eventAggregator;
             _runtimeInfo = runtimeInfo;
+            _configService = configService;
             _logger = logger;
         }
 
@@ -96,6 +122,14 @@ namespace NzbDrone.Core.MediaFiles
             if (_diskProvider.FileExists(path))
             {
                 var fileInfo = _diskProvider.GetFileInfo(path);
+
+                // A download that is a single unsafe file gets the folder's rejection, so its indexer's Fail Downloads applies
+                var unsafeFile = CheckForUnsafeFiles(new List<string> { fileInfo.FullName });
+
+                if (unsafeFile != null)
+                {
+                    return new List<ImportResult> { unsafeFile };
+                }
 
                 if (artist == null)
                 {
@@ -246,6 +280,16 @@ namespace NzbDrone.Core.MediaFiles
             {
                 importResults.AddIfNotNull(CheckEmptyResultForIssue(directoryInfo.FullName));
             }
+            else if (importResults.None(r => r.Result == ImportResultType.Imported))
+            {
+                // The folder rejection goes first, so an indexer that fails this file type fails the download even beside fake audio
+                var unsafeFiles = CheckForUnsafeFiles(_diskProvider.GetFiles(directoryInfo.FullName, true).ToList());
+
+                if (unsafeFiles != null)
+                {
+                    importResults.Insert(0, unsafeFiles);
+                }
+            }
 
             return importResults;
         }
@@ -352,13 +396,29 @@ namespace NzbDrone.Core.MediaFiles
             return new ImportResult(new ImportDecision<LocalTrack>(null, new Rejection(message)), message);
         }
 
+        private ImportResult CheckForUnsafeFiles(List<string> files)
+        {
+            var unsafeFiles = FileExtensions.FindUnsafeExtensions(files, _configService?.UserRejectedExtensions);
+            var rejections = UnsafeFileRejections.Where(r => unsafeFiles.ContainsKey(r.Key))
+                                                 .Select(r => r.Value)
+                                                 .ToList();
+
+            if (rejections.Empty())
+            {
+                return null;
+            }
+
+            return new ImportResult(new ImportDecision<LocalTrack>(null, rejections.ToArray()), rejections.Select(r => r.Reason).ToArray());
+        }
+
         private ImportResult CheckEmptyResultForIssue(string folder)
         {
             var files = _diskProvider.GetFiles(folder, true).ToList();
+            var unsafeFiles = CheckForUnsafeFiles(files);
 
-            if (files.Any(file => FileExtensions.ExecutableExtensions.Contains(Path.GetExtension(file))))
+            if (unsafeFiles != null)
             {
-                return RejectionResult("Caution: Found executable file");
+                return unsafeFiles;
             }
 
             if (files.Any(file => FileExtensions.ArchiveExtensions.Contains(Path.GetExtension(file))))

@@ -54,6 +54,10 @@ namespace NzbDrone.Core.Test.MediaFiles
         [SetUp]
         public void Setup()
         {
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.Find(It.IsAny<string>(), It.IsAny<EntityHistoryEventType>()))
+                  .Returns(new List<EntityHistory>());
+
             // Not a subclass: branches merged with this one add abstract members to DiskProviderBase
             Mocker.SetConstant<IDiskProvider>(new Mock<DiskProviderBase>(new FileSystem()) { CallBase = true }.Object);
 

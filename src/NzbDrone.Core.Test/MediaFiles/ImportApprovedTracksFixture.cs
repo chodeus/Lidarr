@@ -33,7 +33,6 @@ namespace NzbDrone.Core.Test.MediaFiles
         private List<ImportDecision<LocalTrack>> _rejectedDecisions;
         private List<ImportDecision<LocalTrack>> _approvedDecisions;
 
-        private DownloadClientItem _downloadClientItem;
         private DownloadClientItemClientInfo _clientInfo;
 
         [SetUp]
@@ -88,7 +87,6 @@ namespace NzbDrone.Core.Test.MediaFiles
                   .Returns(new TrackFileMoveResult());
 
             _clientInfo = Builder<DownloadClientItemClientInfo>.CreateNew().Build();
-            _downloadClientItem = Builder<DownloadClientItem>.CreateNew().With(x => x.DownloadClientInfo = _clientInfo).Build();
 
             Mocker.GetMock<IMediaFileService>()
                 .Setup(s => s.GetFilesByAlbum(It.IsAny<int>()))
@@ -298,6 +296,8 @@ namespace NzbDrone.Core.Test.MediaFiles
             Mocker.GetMock<IMediaFileService>()
                 .Setup(s => s.GetFileWithPath(trackFile.Path))
                 .Returns(trackFile);
+
+            GivenSavedFiles(trackFile);
         }
 
         [Test]
@@ -306,7 +306,7 @@ namespace NzbDrone.Core.Test.MediaFiles
             var localTrack = GivenExistingFile();
             GivenLinkedFile(localTrack, localTrack.Size + 1, localTrack.Tracks.ToList());
             Mocker.GetMock<IMediaFileService>()
-                  .Setup(s => s.Delete(It.IsAny<TrackFile>(), DeleteMediaFileReason.ManualOverride))
+                  .Setup(s => s.DeleteMany(It.IsAny<List<TrackFile>>(), DeleteMediaFileReason.ManualOverride))
                   .Throws(new InvalidOperationException("database is locked"));
 
             var results = Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, false);
@@ -329,7 +329,7 @@ namespace NzbDrone.Core.Test.MediaFiles
                   .Setup(s => s.AddMany(It.IsAny<List<TrackFile>>()))
                   .Callback<List<TrackFile>>(files => files.ForEach(f => f.Id = 8));
             Mocker.GetMock<IMediaFileService>()
-                  .Setup(s => s.DeleteMany(It.IsAny<List<TrackFile>>(), DeleteMediaFileReason.ManualOverride))
+                  .Setup(s => s.DeleteMany(It.Is<List<TrackFile>>(l => l.All(f => f.Id == 8)), DeleteMediaFileReason.ManualOverride))
                   .Callback(() => calls.Add("new row deleted"));
             Mocker.GetMock<IReplaceTrackFiles>()
                   .Setup(s => s.PutBack(It.Is<TrackFile>(f => f.Id == 7)))
@@ -589,10 +589,11 @@ namespace NzbDrone.Core.Test.MediaFiles
         [TestCase(@"C:\Test\Music\Alien Ant Farm\Alien Ant Farm - 01 - Pilot.mp3", "Alien Ant Farm - 01 - Pilot.mp3")]
         public void should_store_the_path_relative_to_the_download_or_else_to_the_grandparent_folder(string outputPath, string originalFilePath)
         {
-            _downloadClientItem.OutputPath = outputPath == null ? default : new OsPath(outputPath.AsOsAgnostic());
-            Mocker.GetMock<IHistoryService>().Setup(s => s.Find(_downloadClientItem.DownloadId, EntityHistoryEventType.Grabbed)).Returns(new List<EntityHistory>());
+            var downloadClientItem = Builder<DownloadClientItem>.CreateNew().With(x => x.DownloadClientInfo = _clientInfo).Build();
+            downloadClientItem.OutputPath = outputPath == null ? default : new OsPath(outputPath.AsOsAgnostic());
+            Mocker.GetMock<IHistoryService>().Setup(s => s.Find(downloadClientItem.DownloadId, EntityHistoryEventType.Grabbed)).Returns(new List<EntityHistory>());
 
-            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true, _downloadClientItem);
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true, downloadClientItem);
 
             Mocker.GetMock<IUpgradeMediaFiles>()
                 .Verify(v => v.UpgradeTrackFile(It.Is<TrackFile>(e => e.OriginalFilePath == originalFilePath.AsOsAgnostic()), _approvedDecisions.First().Item, It.IsAny<bool>()),
@@ -602,15 +603,16 @@ namespace NzbDrone.Core.Test.MediaFiles
         [Test]
         public void should_take_indexer_flags_from_the_latest_grab()
         {
+            var downloadClientItem = Builder<DownloadClientItem>.CreateNew().With(x => x.DownloadClientInfo = _clientInfo).Build();
             Mocker.GetMock<IHistoryService>()
-                .Setup(s => s.Find(_downloadClientItem.DownloadId, EntityHistoryEventType.Grabbed))
+                .Setup(s => s.Find(downloadClientItem.DownloadId, EntityHistoryEventType.Grabbed))
                 .Returns(new List<EntityHistory>
                 {
                     new EntityHistory { EventType = EntityHistoryEventType.Grabbed, Date = DateTime.UtcNow.AddDays(-2), Data = new Dictionary<string, string> { { "indexerFlags", "Freeleech" } } },
                     new EntityHistory { EventType = EntityHistoryEventType.Grabbed, Date = DateTime.UtcNow.AddDays(-1), Data = new Dictionary<string, string> { { "indexerFlags", "Halfleech" } } }
                 });
 
-            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true, _downloadClientItem);
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true, downloadClientItem);
 
             Mocker.GetMock<IUpgradeMediaFiles>()
                 .Verify(v => v.UpgradeTrackFile(It.Is<TrackFile>(e => e.IndexerFlags == IndexerFlags.Halfleech), _approvedDecisions.First().Item, It.IsAny<bool>()),

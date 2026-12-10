@@ -46,10 +46,6 @@ namespace NzbDrone.Core.Music
 
             album = AddSkyhookData(album);
 
-            // Remove any import list exclusions preventing addition
-            _importListExclusionService.Delete(album.ForeignAlbumId);
-            _importListExclusionService.Delete(album.ArtistMetadata.Value.ForeignArtistId);
-
             // Note it's a manual addition so it's not deleted on next refresh
             album.AddOptions.AddType = AlbumAddType.Manual;
 
@@ -73,6 +69,10 @@ namespace NzbDrone.Core.Music
             album.ArtistMetadataId = dbArtist.ArtistMetadataId;
             album.Artist = dbArtist;
             _albumService.AddAlbum(album, doRefresh);
+
+            // Remove any import list exclusions preventing addition, after the save so a failed add keeps them
+            _importListExclusionService.Delete(album.ForeignAlbumId);
+            _importListExclusionService.Delete(album.ArtistMetadata.Value.ForeignArtistId);
 
             return album;
         }
@@ -127,6 +127,9 @@ namespace NzbDrone.Core.Music
             }
 
             newAlbum.UseMetadataFrom(tuple.Item2);
+
+            // An API client can leave images out, which UseMetadataFrom keeps when the source's list is empty; Albums.Images is NOT NULL
+            newAlbum.Images ??= new List<MediaCover.MediaCover>();
             newAlbum.Added = DateTime.UtcNow;
 
             var metadata = tuple.Item3.Single(x => x.ForeignArtistId == tuple.Item1);

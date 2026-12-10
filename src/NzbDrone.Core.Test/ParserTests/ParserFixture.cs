@@ -216,6 +216,31 @@ namespace NzbDrone.Core.Test.ParserTests
             parseResult.DiscographyEnd.Should().Be(endyear);
         }
 
+        [TestCase("Artist Name - Album Title (2001) [Album] [FLAC Lossless / CD / Log (100%) / Cue]", "Album")]
+        [TestCase("Artist Name - Album Title (2001) [Anthology] [FLAC Lossless / CD]", "Album")]
+        [TestCase("Artist Name - Album Title (2001) [Compilation] [FLAC Lossless / CD]", "Album")]
+        [TestCase("Artist Name - Album Title (2001) [DJ Mix] [FLAC Lossless / WEB]", "Album")]
+        [TestCase("Artist Name - Album Title (2001) [Live album] [FLAC 24bit Lossless / WEB]", "Album")]
+        [TestCase("Artist Name - Album Title (2001) [Mixtape] [Deluxe Edition 2001] [FLAC Lossless / WEB]", "Album")]
+        [TestCase("Artist Name - Album Title (2001) [Soundtrack] [MP3 320 / WEB]", "Album")]
+        [TestCase("Artist Name - Song Title (2001) [EP] [FLAC Lossless / WEB]", "EP")]
+        [TestCase("Artist Name - Song Title (2001) [Single] [FLAC Lossless / CD / Log (100%)]", "Single")]
+        [TestCase("Artist Name - Song Title (Some Remix) (2001) [Remix] [FLAC Lossless / WEB]", null)]
+        [TestCase("Artist Name - Album Title (2001) [FLAC Lossless] [CD]", null)]
+        [TestCase("Artist Name - Album Title [Single] [FLAC]", null)]
+        public void should_parse_album_type_from_release_type(string postTitle, string albumType)
+        {
+            Parser.Parser.ParseAlbumTitle(postTitle).AlbumType.Should().Be(albumType);
+        }
+
+        [Test]
+        public void should_parse_album_type_by_search_criteria()
+        {
+            GivenSearchCriteria("Artist Name", "Song Title");
+            var parseResult = Parser.Parser.ParseAlbumTitleWithSearchCriteria("Artist Name - Song Title (2001) [Album] [FLAC Lossless / WEB]", _artist, _albums);
+            parseResult.AlbumType.Should().Be("Album");
+        }
+
         [Test]
         public void should_not_parse_artist_name_and_album_title_by_incorrect_search_criteria()
         {

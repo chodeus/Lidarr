@@ -221,6 +221,22 @@ namespace NzbDrone.Core.Parser
 
         private static readonly Regex RequestInfoRegex = new Regex(@"\[.+?\]", RegexOptions.Compiled);
 
+        // RedactedParser.GetTitle puts a known release type right after the year
+        private static readonly Regex ReleaseTypeRegex = new Regex(@"\(\d{4}\)\s*\[(?<type>[^\[\]]+)\]", RegexOptions.Compiled);
+
+        private static readonly Dictionary<string, string> ReleaseTypeAlbumTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "Album", PrimaryAlbumType.Album.Name },
+            { "Anthology", PrimaryAlbumType.Album.Name },
+            { "Compilation", PrimaryAlbumType.Album.Name },
+            { "DJ Mix", PrimaryAlbumType.Album.Name },
+            { "Live album", PrimaryAlbumType.Album.Name },
+            { "Mixtape", PrimaryAlbumType.Album.Name },
+            { "Soundtrack", PrimaryAlbumType.Album.Name },
+            { "EP", PrimaryAlbumType.EP.Name },
+            { "Single", PrimaryAlbumType.Single.Name }
+        };
+
         private static readonly string[] Numbers = new[] { "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine" };
 
         private static readonly Regex[] CommonTagRegex = new Regex[]
@@ -734,6 +750,7 @@ namespace NzbDrone.Core.Parser
                 ReleaseTitle = releaseTitle,
                 ArtistName = artistName,
                 AlbumTitle = albumTitle,
+                AlbumType = ParseAlbumType(releaseTitle),
                 ArtistTitleInfo = GetArtistTitleInfo(artistName),
                 ReleaseDate = releaseYear?.ToString() ?? string.Empty,
                 ReleaseYear = releaseYear,
@@ -763,6 +780,18 @@ namespace NzbDrone.Core.Parser
             Logger.Debug("Album Parsed. {0}", result);
 
             return result;
+        }
+
+        private static string ParseAlbumType(string releaseTitle)
+        {
+            var match = ReleaseTypeRegex.Match(releaseTitle);
+
+            if (match.Success && ReleaseTypeAlbumTypes.TryGetValue(match.Groups["type"].Value.Trim(), out var albumType))
+            {
+                return albumType;
+            }
+
+            return null;
         }
 
         private static (int? Year, YearMatchConfidence Confidence) ExtractYear(Group yearGroup)

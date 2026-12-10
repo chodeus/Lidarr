@@ -252,6 +252,18 @@ namespace NzbDrone.Core.Download
         private void SetStateToImportBlocked(TrackedDownload trackedDownload)
         {
             trackedDownload.State = TrackedDownloadState.ImportBlocked;
+
+            // Once per reason: a download that keeps cycling through ImportPending stays quiet, one blocked for a new reason notifies again
+            var reason = string.Join(" ", trackedDownload.StatusMessages.SelectMany(m => m.Messages));
+
+            if (!trackedDownload.HasNotifiedManualInteractionRequired || trackedDownload.ManualInteractionRequiredReason != reason)
+            {
+                trackedDownload.HasNotifiedManualInteractionRequired = true;
+                trackedDownload.ManualInteractionRequiredReason = reason;
+
+                var manualInteractionEvent = new ManualInteractionRequiredEvent(trackedDownload);
+                _eventAggregator.PublishEvent(manualInteractionEvent);
+            }
         }
 
         private void SetImportItem(TrackedDownload trackedDownload)

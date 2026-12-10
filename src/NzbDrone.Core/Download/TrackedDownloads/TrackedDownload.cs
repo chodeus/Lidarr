@@ -16,6 +16,8 @@ namespace NzbDrone.Core.Download.TrackedDownloads
         public string Indexer { get; set; }
         public DateTime? Added { get; set; }
         public bool IsTrackable { get; set; }
+        public bool HasNotifiedManualInteractionRequired { get; set; }
+        public string ManualInteractionRequiredReason { get; set; }
 
         public TrackedDownload()
         {

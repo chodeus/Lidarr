@@ -20,6 +20,12 @@ namespace NzbDrone.Core.Notifications
         void OnApplicationUpdate(ApplicationUpdateMessage updateMessage);
         void OnDownloadFailure(DownloadFailedMessage message);
         void OnImportFailure(AlbumDownloadMessage message);
+
+        // Defaults keep plugins that implement INotification directly, compiled against develop, loading
+        void OnManualInteractionRequired(ManualInteractionRequiredMessage message)
+        {
+        }
+
         void OnTrackRetag(TrackRetagMessage message);
         void ProcessQueue();
         bool SupportsOnGrab { get; }
@@ -34,6 +40,7 @@ namespace NzbDrone.Core.Notifications
         bool SupportsOnApplicationUpdate { get; }
         bool SupportsOnDownloadFailure { get; }
         bool SupportsOnImportFailure { get; }
+        bool SupportsOnManualInteractionRequired => false;
         bool SupportsOnTrackRetag { get; }
     }
 }

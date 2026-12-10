@@ -27,6 +27,9 @@ namespace NzbDrone.Core.Profiles.Delay
         private readonly ICached<DelayProfile> _bestForTagsCache;
         private readonly List<IDownloadProtocol> _downloadProtocols;
 
+        // Add, Update, Delete and Reorder each read orders, then write them back
+        private readonly object _syncRoot = new object();
+
         public DelayProfileService(IDelayProfileRepository repo,
                                    IEnumerable<IDownloadProtocol> downloadProtocols,
                                    ICacheManager cacheManager)
@@ -38,39 +41,62 @@ namespace NzbDrone.Core.Profiles.Delay
 
         public DelayProfile Add(DelayProfile profile)
         {
-            profile.Order = _repo.Count();
+            lock (_syncRoot)
+            {
+                try
+                {
+                    var all = All();
 
-            var result = _repo.Insert(profile);
-            _bestForTagsCache.Clear();
+                    if (ProfileOrder.MakeRoom(all, p => p.Order, (p, order) => p.Order = order))
+                    {
+                        _repo.SetFields(all, p => p.Order);
+                    }
 
-            return result;
+                    profile.Order = ProfileOrder.Next(all, p => p.Order);
+
+                    return _repo.Insert(profile);
+                }
+                finally
+                {
+                    // The renumber commits even when the insert fails
+                    _bestForTagsCache.Clear();
+                }
+            }
         }
 
         public DelayProfile Update(DelayProfile profile)
         {
-            var result = _repo.Update(profile);
-            _bestForTagsCache.Clear();
-            return result;
+            lock (_syncRoot)
+            {
+                // Order only changes through Reorder
+                profile.Order = profile.Id == ProfileOrder.DefaultProfileId ? int.MaxValue : _repo.Get(profile.Id).Order;
+
+                var result = _repo.Update(profile);
+                _bestForTagsCache.Clear();
+                return result;
+            }
         }
 
         public void Delete(int id)
         {
-            _repo.Delete(id);
-
-            var all = All().OrderBy(d => d.Order).ToList();
-
-            for (var i = 0; i < all.Count; i++)
+            lock (_syncRoot)
             {
-                if (all[i].Id == 1)
+                try
                 {
-                    continue;
+                    _repo.Delete(id);
+
+                    var all = All();
+                    ProfileOrder.Renumber(all, p => p.Order, (p, order) => p.Order = order);
+
+                    // Only the order column, so a save of another profile isn't reverted
+                    _repo.SetFields(all, p => p.Order);
                 }
-
-                all[i].Order = i + 1;
+                finally
+                {
+                    // The delete has committed even when the renumber fails
+                    _bestForTagsCache.Clear();
+                }
             }
-
-            _repo.UpdateMany(all);
-            _bestForTagsCache.Clear();
         }
 
         public List<DelayProfile> All()
@@ -109,78 +135,45 @@ namespace NzbDrone.Core.Profiles.Delay
         public DelayProfile BestForTags(HashSet<int> tagIds)
         {
             var key = "-" + tagIds.Select(v => v.ToString()).Join(",");
-            return _bestForTagsCache.Get(key, () => FetchBestForTags(tagIds), TimeSpan.FromSeconds(30));
+            var cached = _bestForTagsCache.Find(key);
+
+            // RSS sync looks this up for every release, so only a miss waits for the writers' lock
+            if (cached != null)
+            {
+                return cached;
+            }
+
+            // Misses read and store under the writers' lock, so their cache clear can't land in between
+            lock (_syncRoot)
+            {
+                return _bestForTagsCache.Get(key, () => FetchBestForTags(tagIds), TimeSpan.FromSeconds(30));
+            }
         }
 
         private DelayProfile FetchBestForTags(HashSet<int> tagIds)
         {
+            // The default ranks last whatever its stored order; only a write puts an older out-of-place order right
             return All()
                 .Where(r => r.Tags.Intersect(tagIds).Any() || r.Tags.Empty())
-                .OrderBy(d => d.Order).First();
+                .OrderBy(d => d.Id == ProfileOrder.DefaultProfileId)
+                .ThenBy(d => d.Order)
+                .First();
         }
 
         public List<DelayProfile> Reorder(int id, int? afterId)
         {
-            var all = All().OrderBy(d => d.Order)
-                           .ToList();
-
-            var moving = all.SingleOrDefault(d => d.Id == id);
-            var after = afterId.HasValue ? all.SingleOrDefault(d => d.Id == afterId) : null;
-
-            if (moving == null)
+            lock (_syncRoot)
             {
-                // TODO: This should throw
-                return all;
+                var all = All();
+
+                if (ProfileOrder.Reorder(all, id, afterId, p => p.Order, (p, order) => p.Order = order))
+                {
+                    _repo.SetFields(all, p => p.Order);
+                    _bestForTagsCache.Clear();
+                }
+
+                return All();
             }
-
-            var afterOrder = GetAfterOrder(moving, after);
-            var afterCount = afterOrder + 2;
-            var movingOrder = moving.Order;
-
-            foreach (var delayProfile in all)
-            {
-                if (delayProfile.Id == 1)
-                {
-                    continue;
-                }
-
-                if (delayProfile.Id == id)
-                {
-                    delayProfile.Order = afterOrder + 1;
-                }
-                else if (delayProfile.Id == after?.Id)
-                {
-                    delayProfile.Order = afterOrder;
-                }
-                else if (delayProfile.Order > afterOrder)
-                {
-                    delayProfile.Order = afterCount;
-                    afterCount++;
-                }
-                else if (delayProfile.Order > movingOrder)
-                {
-                    delayProfile.Order--;
-                }
-            }
-
-            _repo.UpdateMany(all);
-
-            return All();
-        }
-
-        private int GetAfterOrder(DelayProfile moving, DelayProfile after)
-        {
-            if (after == null)
-            {
-                return 0;
-            }
-
-            if (moving.Order < after.Order)
-            {
-                return after.Order - 1;
-            }
-
-            return after.Order;
         }
 
         private DelayProfile AddMissingItems(DelayProfile profile)

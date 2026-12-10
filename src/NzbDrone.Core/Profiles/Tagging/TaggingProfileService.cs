@@ -26,6 +26,9 @@ namespace NzbDrone.Core.Profiles.Tagging
         private readonly ITaggingProfileRepository _repo;
         private readonly ICached<TaggingProfile> _bestForTagsCache;
 
+        // Add, Update, Delete and Reorder each read orders, then write them back
+        private readonly object _syncRoot = new object();
+
         public TaggingProfileService(ITaggingProfileRepository repo,
                                      ICacheManager cacheManager)
         {
@@ -35,45 +38,67 @@ namespace NzbDrone.Core.Profiles.Tagging
 
         public TaggingProfile Add(TaggingProfile profile)
         {
-            profile.Order = _repo.Count();
+            lock (_syncRoot)
+            {
+                try
+                {
+                    var all = All();
 
-            var result = _repo.Insert(profile);
-            _bestForTagsCache.Clear();
+                    if (ProfileOrder.MakeRoom(all, p => p.Order, (p, order) => p.Order = order))
+                    {
+                        _repo.SetFields(all, p => p.Order);
+                    }
 
-            return result;
+                    profile.Order = ProfileOrder.Next(all, p => p.Order);
+
+                    return _repo.Insert(profile);
+                }
+                finally
+                {
+                    // The renumber commits even when the insert fails
+                    _bestForTagsCache.Clear();
+                }
+            }
         }
 
         public TaggingProfile Update(TaggingProfile profile)
         {
-            // the seeded default (Id 1) must stay the last-resort match
-            if (profile.Id == 1)
+            lock (_syncRoot)
             {
-                profile.Order = int.MaxValue;
-            }
+                // Order only changes through Reorder, and the seeded default stays the last-resort match
+                profile.Order = profile.Id == ProfileOrder.DefaultProfileId ? int.MaxValue : _repo.Get(profile.Id).Order;
 
-            var result = _repo.Update(profile);
-            _bestForTagsCache.Clear();
-            return result;
+                var result = _repo.Update(profile);
+                _bestForTagsCache.Clear();
+                return result;
+            }
         }
 
         public void Delete(int id)
         {
-            _repo.Delete(id);
-
-            var all = All().OrderBy(d => d.Order).ToList();
-
-            for (var i = 0; i < all.Count; i++)
+            if (id == ProfileOrder.DefaultProfileId)
             {
-                if (all[i].Id == 1)
-                {
-                    continue;
-                }
-
-                all[i].Order = i + 1;
+                return;
             }
 
-            _repo.UpdateMany(all);
-            _bestForTagsCache.Clear();
+            lock (_syncRoot)
+            {
+                try
+                {
+                    _repo.Delete(id);
+
+                    var all = All();
+                    ProfileOrder.Renumber(all, p => p.Order, (p, order) => p.Order = order);
+
+                    // Only the order column, so a save of another profile isn't reverted
+                    _repo.SetFields(all, p => p.Order);
+                }
+                finally
+                {
+                    // The delete has committed even when the renumber fails
+                    _bestForTagsCache.Clear();
+                }
+            }
         }
 
         public List<TaggingProfile> All()
@@ -93,7 +118,7 @@ namespace NzbDrone.Core.Profiles.Tagging
 
         public TaggingProfile GetSeededDefaultProfile()
         {
-            return _bestForTagsCache.Get("seeded-default", () => All().FirstOrDefault(p => p.Id == 1) ?? new TaggingProfile(), TimeSpan.FromSeconds(30));
+            return Cached("seeded-default", () => All().FirstOrDefault(p => p.Id == 1) ?? new TaggingProfile());
         }
 
         public List<TaggingProfile> AllForTag(int tagId)
@@ -110,78 +135,50 @@ namespace NzbDrone.Core.Profiles.Tagging
         public TaggingProfile BestForTags(HashSet<int> tagIds)
         {
             var key = "-" + tagIds.Select(v => v.ToString()).Join(",");
-            return _bestForTagsCache.Get(key, () => FetchBestForTags(tagIds), TimeSpan.FromSeconds(30));
+            return Cached(key, () => FetchBestForTags(tagIds));
+        }
+
+        // Tagging looks these up for every file, so only a miss (or a lookup nothing matches) waits for the writers' lock,
+        // under which it reads and stores so their cache clear can't land in between
+        private TaggingProfile Cached(string key, Func<TaggingProfile> fetch)
+        {
+            var cached = _bestForTagsCache.Find(key);
+
+            if (cached != null)
+            {
+                return cached;
+            }
+
+            lock (_syncRoot)
+            {
+                return _bestForTagsCache.Get(key, fetch, TimeSpan.FromSeconds(30));
+            }
         }
 
         private TaggingProfile FetchBestForTags(HashSet<int> tagIds)
         {
+            // The default ranks last whatever its stored order; only a write puts an older out-of-place order right
             return All()
                 .Where(r => r.Tags.Intersect(tagIds).Any() || r.Tags.Empty())
-                .OrderBy(d => d.Order).FirstOrDefault();
+                .OrderBy(d => d.Id == ProfileOrder.DefaultProfileId)
+                .ThenBy(d => d.Order)
+                .FirstOrDefault();
         }
 
         public List<TaggingProfile> Reorder(int id, int? afterId)
         {
-            var all = All().OrderBy(d => d.Order)
-                           .ToList();
-
-            var moving = all.SingleOrDefault(d => d.Id == id);
-            var after = afterId.HasValue ? all.SingleOrDefault(d => d.Id == afterId) : null;
-
-            if (moving == null)
+            lock (_syncRoot)
             {
-                return all;
+                var all = All();
+
+                if (ProfileOrder.Reorder(all, id, afterId, p => p.Order, (p, order) => p.Order = order))
+                {
+                    _repo.SetFields(all, p => p.Order);
+                    _bestForTagsCache.Clear();
+                }
+
+                return All();
             }
-
-            var afterOrder = GetAfterOrder(moving, after);
-            var afterCount = afterOrder + 2;
-            var movingOrder = moving.Order;
-
-            foreach (var taggingProfile in all)
-            {
-                if (taggingProfile.Id == 1)
-                {
-                    continue;
-                }
-
-                if (taggingProfile.Id == id)
-                {
-                    taggingProfile.Order = afterOrder + 1;
-                }
-                else if (taggingProfile.Id == after?.Id)
-                {
-                    taggingProfile.Order = afterOrder;
-                }
-                else if (taggingProfile.Order > afterOrder)
-                {
-                    taggingProfile.Order = afterCount;
-                    afterCount++;
-                }
-                else if (taggingProfile.Order > movingOrder)
-                {
-                    taggingProfile.Order--;
-                }
-            }
-
-            _repo.UpdateMany(all);
-            _bestForTagsCache.Clear();
-
-            return All();
-        }
-
-        private int GetAfterOrder(TaggingProfile moving, TaggingProfile after)
-        {
-            if (after == null)
-            {
-                return 0;
-            }
-
-            if (moving.Order < after.Order)
-            {
-                return after.Order - 1;
-            }
-
-            return after.Order;
         }
     }
 }

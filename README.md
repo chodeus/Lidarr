@@ -148,6 +148,8 @@
   - Manual Import shows the release group from the download title, folder name or tags, and importing from the dialog saves it with the files. A single-file download reads its download title for the release group and quality too, as a folder does.
 - **E-AC3 and other non-AAC audio in MP4 files** — branch [`fix/mp4-audio-codec`](https://github.com/chodeus/Lidarr/tree/fix/mp4-audio-codec), not submitted
   - An `.m4a` holding E-AC3 (Dolby Atmos), AC3 or another codec Lidarr has no quality for imports as Unknown instead of AAC, and Lidarr looks for an upgrade. FLAC and Opus in MP4 read as FLAC and Opus, in the quality and the `{Codec}` naming token.
+- **FLAC16, ALAC16 and ALAC24 in release titles** — branch [`fix/flac16-quality`](https://github.com/chodeus/Lidarr/tree/fix/flac16-quality), builds on `fix/mp4-audio-codec`, not submitted
+  - A release title with `FLAC16`, `WEBFLAC16` or `ALAC16` parses as FLAC or ALAC instead of Unknown, in search results and the queue, and `ALAC24` reads as 24-bit as `FLAC24` already did.
 - **Release year picking a weakly matching album** — branch [`fix/fuzzy-album-year-weak-title`](https://github.com/chodeus/Lidarr/tree/fix/fuzzy-album-year-weak-title), not submitted
   - A release's year no longer maps it to another album of the artist whose title only loosely resembles it, over the album with the exact title or over no match at all. A release whose title is close to none of the artist's albums now maps to none of them.
 - **Torrent search grabbing a single for an album** — branch [`fix/release-type-mismatch`](https://github.com/chodeus/Lidarr/tree/fix/release-type-mismatch), not submitted

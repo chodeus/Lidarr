@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using FizzWare.NBuilder;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
+using NzbDrone.Common.Http;
+using NzbDrone.Core.Configuration;
 using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.Housekeeping.Housekeepers;
 using NzbDrone.Core.Lifecycle;
@@ -23,6 +26,9 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
     [TestFixture]
     public class AlbumArtistCreditRefreshFixture : DbTest<AlbumArtistCreditRepository, AlbumArtistCredit>
     {
+        private const string FirstRelease = "bbbbbbbb-0000-0000-0000-000000000001";
+        private const string SecondRelease = "bbbbbbbb-0000-0000-0000-000000000002";
+
         private AlbumRepository _albums;
         private ArtistMetadata _primary;
         private ArtistMetadata _guest;
@@ -73,7 +79,27 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
 
         private void GivenCredit(Func<string, List<AlbumArtistCreditName>> credit)
         {
-            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Setup(p => p.GetCredit(It.IsAny<string>())).Returns(credit);
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Setup(p => p.GetCredit(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns<string, string>((group, release) => credit(group) is { } names ? new MusicBrainzCredits { Album = names } : null);
+        }
+
+        private AlbumRelease GivenRelease(Album album, string foreignReleaseId, bool monitored)
+        {
+            var release = Builder<AlbumRelease>.CreateNew()
+                .With(r => r.Id = 0)
+                .With(r => r.AlbumId = album.Id)
+                .With(r => r.ForeignReleaseId = foreignReleaseId)
+                .With(r => r.Monitored = monitored)
+                .Build();
+
+            return Mocker.Resolve<ReleaseRepository>().Insert(release);
+        }
+
+        private void GivenTrackCredit(string credit)
+        {
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>()
+                .Setup(p => p.GetCredit(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(() => new MusicBrainzCredits { Album = PrimaryOnly(), Tracks = new List<TrackArtistCredit> { new TrackArtistCredit { ForeignTrackId = "track-1", Credit = credit } } });
         }
 
         private List<AlbumArtistCreditName> PrimaryAndGuest()
@@ -170,8 +196,8 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
 
             _service.Execute(pushed);
 
-            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(It.IsAny<string>()), Times.Once());
-            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(featuring.ForeignAlbumId), Times.Once());
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(It.IsAny<string>(), It.IsAny<string>()), Times.Once());
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(featuring.ForeignAlbumId, It.IsAny<string>()), Times.Once());
             FolderName(featuring).Should().NotBe(FolderName(solo));
         }
 
@@ -253,7 +279,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
 
             _service.Execute(new RefreshAlbumArtistCreditsCommand());
 
-            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(second.ForeignAlbumId), Times.Never());
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(second.ForeignAlbumId, It.IsAny<string>()), Times.Never());
         }
 
         [Test]
@@ -321,6 +347,85 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
             _service.Execute(new RefreshAlbumArtistCreditsCommand());
 
             ExceptionVerification.ExpectedWarns(0);
+        }
+
+        [Test]
+        public void should_store_the_track_credits_of_the_monitored_release()
+        {
+            var album = GivenAlbum("Album", 2020);
+            GivenRelease(album, FirstRelease, true);
+            GivenRelease(album, SecondRelease, false);
+            GivenTrackCredit("Primary feat. Guest");
+
+            _service.Execute(new RefreshAlbumArtistCreditsCommand());
+
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(album.ForeignAlbumId, FirstRelease), Times.Once());
+            var stored = Subject.FindByAlbumId(album.Id);
+            stored.ReleaseId.Should().Be(FirstRelease);
+            stored.Tracks.Should().ContainSingle(t => t.ForeignTrackId == "track-1" && t.Credit == "Primary feat. Guest");
+        }
+
+        [Test]
+        public void should_fetch_the_track_credits_again_when_the_monitored_release_changes()
+        {
+            var album = GivenAlbum("Album", 2020);
+            var first = GivenRelease(album, FirstRelease, true);
+            var second = GivenRelease(album, SecondRelease, false);
+            GivenTrackCredit("Primary");
+            _service.Execute(new RefreshAlbumArtistCreditsCommand());
+
+            first.Monitored = false;
+            second.Monitored = true;
+            Mocker.Resolve<ReleaseRepository>().UpdateMany(new List<AlbumRelease> { first, second });
+            _service.Execute(new RefreshAlbumArtistCreditsCommand());
+            _service.Execute(new RefreshAlbumArtistCreditsCommand());
+
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(album.ForeignAlbumId, FirstRelease), Times.Once());
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(album.ForeignAlbumId, SecondRelease), Times.Once());
+            Subject.FindByAlbumId(album.Id).ReleaseId.Should().Be(SecondRelease);
+        }
+
+        // null: a row from before track credits; "": a row stored before the album had a release
+        [TestCase(FirstRelease, 1)]
+        [TestCase(SecondRelease, 1)]
+        [TestCase("", 1)]
+        [TestCase(null, 0)]
+        public void should_warn_when_the_track_credits_of_an_album_with_files_change(string storedRelease, int warnings)
+        {
+            _naming.StandardTrackFormat = "{Album Title}";
+            Mocker.GetMock<IConfigService>().SetupGet(c => c.WriteAlbumArtistCredits).Returns(true);
+            var album = GivenAlbum("Album", 2020);
+            GivenRelease(album, FirstRelease, true);
+            GivenFile(album);
+            var stored = new AlbumArtistCredit { AlbumId = album.Id, Credit = "Primary", Guests = "", ReleaseId = storedRelease, LastFetched = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc) };
+            stored.Tracks.Add(new TrackArtistCredit { ForeignTrackId = "track-1", Credit = "Primary" });
+            Subject.Insert(stored);
+            GivenTrackCredit("Primary feat. Guest");
+
+            _service.Execute(new RefreshAlbumArtistCreditsCommand());
+
+            Subject.FindByAlbumId(album.Id).Tracks.Single().Credit.Should().Be("Primary feat. Guest");
+            ExceptionVerification.ExpectedWarns(warnings);
+        }
+
+        [Test]
+        public void should_store_each_track_credit_musicbrainz_gives_the_release()
+        {
+            var proxy = Mocker.Resolve<MusicBrainzArtistCreditProxy>();
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>()
+                .Setup(p => p.GetCredit(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns<string, string>((group, release) => proxy.GetCredit(group, release));
+            Mocker.GetMock<IHttpClient>()
+                .Setup(c => c.Get(It.IsAny<HttpRequest>()))
+                .Returns<HttpRequest>(r => new HttpResponse(r, new HttpHeader(), MusicBrainzArtistCreditProxyFixture.ReleaseJson, HttpStatusCode.OK));
+            Mocker.GetMock<IConfigService>().SetupGet(c => c.WriteAlbumArtistCredits).Returns(true);
+            var album = GivenAlbum("Album", 2020);
+            GivenRelease(album, MusicBrainzArtistCreditProxyFixture.ReleaseId, true);
+
+            _service.Execute(new RefreshAlbumArtistCreditsCommand());
+
+            Subject.FindByAlbumId(album.Id).Tracks.Select(t => $"{t.ForeignTrackId}/{t.ForeignRecordingId}={t.Credit}")
+                .Should().Equal("track-1/recording-1=Artist Name feat. Credited Guest", "track-2/recording-2=Artist Name", "track-3/recording-3=Credited Guest");
         }
     }
 }

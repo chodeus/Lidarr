@@ -12,6 +12,7 @@ namespace NzbDrone.Core.Music.ArtistCredits
         public int AlbumId { get; set; }
         public string ForeignAlbumId { get; set; }
         public string ForeignArtistId { get; set; }
+        public string ForeignReleaseId { get; set; }
         public bool HasFiles { get; set; }
     }
 
@@ -39,7 +40,11 @@ namespace NzbDrone.Core.Music.ArtistCredits
         {
         }
 
+        private const string MonitoredRelease = @"COALESCE((SELECT ""ForeignReleaseId"" FROM ""AlbumReleases""
+                    WHERE ""AlbumReleases"".""AlbumId"" = ""Albums"".""Id"" AND ""AlbumReleases"".""Monitored"" = true ORDER BY ""AlbumReleases"".""Id"" LIMIT 1), '')";
+
         private const string CandidateColumns = @"SELECT ""Albums"".""Id"" AS ""AlbumId"", ""Albums"".""ForeignAlbumId"", ""ArtistMetadata"".""ForeignArtistId"",
+                    " + MonitoredRelease + @" AS ""ForeignReleaseId"",
                     EXISTS (SELECT 1 FROM ""TrackFiles"" WHERE ""TrackFiles"".""AlbumId"" = ""Albums"".""Id"") AS ""HasFiles""
                 FROM ""Albums""
                 JOIN ""ArtistMetadata"" ON ""ArtistMetadata"".""Id"" = ""Albums"".""ArtistMetadataId""
@@ -76,6 +81,7 @@ namespace NzbDrone.Core.Music.ArtistCredits
         {
             const string sql = CandidateColumns + @"
                 WHERE ""AlbumArtistCredits"".""Id"" IS NULL OR ""AlbumArtistCredits"".""LastFetched"" < @StaleBefore
+                    OR COALESCE(""AlbumArtistCredits"".""ReleaseId"", '') <> " + MonitoredRelease + @"
                 ORDER BY
                     CASE WHEN ""AlbumArtistCredits"".""Id"" IS NULL THEN 0 ELSE 1 END,
                     CASE WHEN EXISTS (SELECT 1 FROM ""TrackFiles"" WHERE ""TrackFiles"".""AlbumId"" = ""Albums"".""Id"") THEN 0 ELSE 1 END,

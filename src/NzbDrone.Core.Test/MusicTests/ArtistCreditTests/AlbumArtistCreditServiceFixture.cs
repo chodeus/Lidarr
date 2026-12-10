@@ -53,8 +53,8 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
             var queue = new Queue<List<AlbumArtistCreditName>>(credits);
 
             Mocker.GetMock<IMusicBrainzArtistCreditProxy>()
-                  .Setup(p => p.GetCredit(It.IsAny<string>()))
-                  .Returns(() => queue.Dequeue());
+                  .Setup(p => p.GetCredit(It.IsAny<string>(), It.IsAny<string>()))
+                  .Returns(() => queue.Dequeue() is { } names ? new MusicBrainzCredits { Album = names } : null);
         }
 
         [TearDown]
@@ -112,7 +112,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
             Subject.Execute(new RefreshAlbumArtistCreditsCommand());
 
             Mocker.GetMock<IMusicBrainzArtistCreditProxy>()
-                  .Verify(p => p.GetCredit(It.IsAny<string>()), Times.Exactly(AlbumArtistCreditService.MaxConsecutiveFailures));
+                  .Verify(p => p.GetCredit(It.IsAny<string>(), It.IsAny<string>()), Times.Exactly(AlbumArtistCreditService.MaxConsecutiveFailures));
             ExceptionVerification.ExpectedWarns(1);
         }
 
@@ -125,7 +125,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
             Subject.Execute(new RefreshAlbumArtistCreditsCommand());
 
             Mocker.GetMock<IMusicBrainzArtistCreditProxy>()
-                  .Verify(p => p.GetCredit(It.IsAny<string>()), Times.Exactly(9));
+                  .Verify(p => p.GetCredit(It.IsAny<string>(), It.IsAny<string>()), Times.Exactly(9));
         }
 
         [Test]
@@ -152,7 +152,7 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
             Subject.Handle(new ApplicationShutdownRequested());
             Subject.Execute(new RefreshAlbumArtistCreditsCommand());
 
-            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(It.IsAny<string>()), Times.Never());
+            Mocker.GetMock<IMusicBrainzArtistCreditProxy>().Verify(p => p.GetCredit(It.IsAny<string>(), It.IsAny<string>()), Times.Never());
         }
 
         [Test]

@@ -26,7 +26,7 @@ namespace NzbDrone.Core.Music.ArtistCredits
         IHandle<ApplicationStartedEvent>,
         IHandle<ApplicationShutdownRequested>
     {
-        // Sized to finish inside the 15-minute task interval at one request per 1.1 seconds.
+        // Sized to finish inside the 15-minute task interval at 1.1 seconds a request: one per album, one more on a redirect or a missing release.
         public const int BatchSize = 700;
         public const int MaxConsecutiveFailures = 5;
         public static readonly TimeSpan RefreshAfter = TimeSpan.FromDays(90);
@@ -109,10 +109,10 @@ namespace NzbDrone.Core.Music.ArtistCredits
                     continue;
                 }
 
-                var names = _proxy.GetCredit(candidate.ForeignAlbumId);
+                var fetched = _proxy.GetCredit(candidate.ForeignAlbumId, candidate.ForeignReleaseId);
 
                 // A failed read is retried on a later run, never stored as an empty credit.
-                if (names == null)
+                if (fetched == null)
                 {
                     if (scheduled)
                     {
@@ -130,7 +130,9 @@ namespace NzbDrone.Core.Music.ArtistCredits
 
                 failures = 0;
 
-                var credit = AlbumArtistCredit.For(candidate.AlbumId, names, candidate.ForeignArtistId, DateTime.UtcNow);
+                var credit = AlbumArtistCredit.For(candidate.AlbumId, fetched.Album, candidate.ForeignArtistId, DateTime.UtcNow);
+                credit.ReleaseId = candidate.ForeignReleaseId ?? string.Empty;
+                credit.Tracks = fetched.Tracks;
                 AlbumArtistCredit current;
 
                 // Read again just before writing: another run may have stored this album during the fetch
@@ -145,10 +147,13 @@ namespace NzbDrone.Core.Music.ArtistCredits
 
                 // Files keep their names and tags until renamed or retagged, as after a naming change
                 var guestsChanged = namesUseGuests && (current?.Guests ?? string.Empty) != credit.Guests;
-                var creditChanged = _configService.WriteAlbumArtistCredits && current != null && current.Credit != credit.Credit;
-                if (candidate.HasFiles && (guestsChanged || creditChanged))
+
+                // A row from before track credits (ReleaseId null) is left to a retag of the library, not one warning per album
+                var tracksChanged = _configService.WriteAlbumArtistCredits && current?.ReleaseId != null && !current.SameTrackCredits(credit);
+                if (candidate.HasFiles && (guestsChanged || tracksChanged))
                 {
-                    _logger.Warn("The artist credit of album {0} is now '{1}' (guests '{2}'); rename or retag its files to use it", candidate.AlbumId, credit.Credit, credit.Guests);
+                    var changes = new[] { guestsChanged ? $"its guests are now '{credit.Guests}'" : null, tracksChanged ? "its track credits changed" : null };
+                    _logger.Warn("Album {0}: {1}; rename or retag its files to use them", candidate.AlbumId, string.Join(" and ", changes.Where(c => c != null)));
                 }
             }
 

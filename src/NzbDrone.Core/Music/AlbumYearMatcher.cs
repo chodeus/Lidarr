@@ -65,7 +65,7 @@ namespace NzbDrone.Core.Music
                 var releases = album.AlbumReleases.Value;
                 if (releases != null && releases.Any())
                 {
-                    foreach (var release in releases.Where(r => r.Monitored || album.AnyReleaseOk).OrderByDescending(r => HasDate(r.ReleaseDate)))
+                    foreach (var release in releases.Where(r => IsEligible(album, r)).OrderByDescending(r => HasDate(r.ReleaseDate)))
                     {
                         var releaseResult = Match(release.ReleaseDate, parsedYear);
                         if (releaseResult.IsMatch &&
@@ -94,6 +94,19 @@ namespace NzbDrone.Core.Music
             return primaryResult;
         }
 
+        // Reads a stored album's releases from the database when they aren't loaded yet
+        public static bool IsReleasedInYear(Album album, int year)
+        {
+            if (album.ReleaseDate?.Year == year)
+            {
+                return true;
+            }
+
+            var releases = album.AlbumReleases?.Value;
+
+            return releases != null && releases.Any(r => IsEligible(album, r) && r.ReleaseDate?.Year == year);
+        }
+
         public double CalculateYearScore(DateTime? albumReleaseDate, int? expectedYear)
         {
             var result = Match(albumReleaseDate, expectedYear);
@@ -101,9 +114,14 @@ namespace NzbDrone.Core.Music
         }
 
         // The metadata server sends 0001-01-01 for a release group with no date
-        private static bool HasDate(DateTime? date)
+        public static bool HasDate(DateTime? date)
         {
             return date.HasValue && date.Value.Year > 1;
+        }
+
+        private static bool IsEligible(Album album, AlbumRelease release)
+        {
+            return release.Monitored || album.AnyReleaseOk;
         }
     }
 }

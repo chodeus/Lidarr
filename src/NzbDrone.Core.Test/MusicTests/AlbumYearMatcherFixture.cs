@@ -251,6 +251,35 @@ namespace NzbDrone.Core.Test.MusicTests
             result.IsMatch.Should().BeTrue();
         }
 
+        [TestCase(2024, true)]
+        [TestCase(2025, false)]
+        public void should_be_released_in_the_year_of_its_date(int year, bool expected)
+        {
+            var album = new Album { Title = "Test", ReleaseDate = new DateTime(2024, 3, 22) };
+
+            AlbumYearMatcher.IsReleasedInYear(album, year).Should().Be(expected);
+        }
+
+        [TestCase(true, false, 2008, true)]
+        [TestCase(false, true, 2008, true)]
+        [TestCase(false, false, 2008, false)]
+        [TestCase(true, false, 2009, false)]
+        public void should_be_released_in_the_year_of_a_monitored_release_or_any_release_when_any_is_ok(bool monitored, bool anyReleaseOk, int year, bool expected)
+        {
+            var album = new Album
+            {
+                Title = "Test",
+                ReleaseDate = new DateTime(2007, 10, 1),
+                AnyReleaseOk = anyReleaseOk,
+                AlbumReleases = new LazyLoaded<List<AlbumRelease>>(new List<AlbumRelease>
+                {
+                    new AlbumRelease { ReleaseDate = new DateTime(2008, 1, 28), Monitored = monitored }
+                })
+            };
+
+            AlbumYearMatcher.IsReleasedInYear(album, year).Should().Be(expected);
+        }
+
         [Test]
         public void should_be_lenient_for_live_albums()
         {

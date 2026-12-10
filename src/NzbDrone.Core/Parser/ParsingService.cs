@@ -165,7 +165,7 @@ namespace NzbDrone.Core.Parser
 
             if (albumInfo != null)
             {
-                result.Add(albumInfo);
+                result.Add(PreferAlbumReleasedInYear(albumInfo, parsedAlbumInfo));
             }
             else
             {
@@ -180,6 +180,62 @@ namespace NzbDrone.Core.Parser
             var album = searchCriteria == null ? null : FindAlbumInSearchCriteria(searchCriteria.Albums, title, parsedAlbumInfo.ReleaseYear, parsedAlbumInfo.AlbumType);
 
             return album ?? _albumService.FindByTitleAndYear(artist.ArtistMetadataId, title, parsedAlbumInfo.ReleaseYear);
+        }
+
+        // Never null: DownloadDecisionMaker reparses an empty search result without its year
+        private Album PreferAlbumReleasedInYear(Album album, ParsedAlbumInfo parsedAlbumInfo)
+        {
+            var year = parsedAlbumInfo.ReleaseYear;
+
+            // An undated album's year is unknown, as in AlbumYearMatcher.Match
+            if (!year.HasValue || !AlbumYearMatcher.HasDate(album.ReleaseDate) || AlbumYearMatcher.IsReleasedInYear(album, year.Value))
+            {
+                return album;
+            }
+
+            var releaseType = parsedAlbumInfo.AlbumType;
+
+            // Type check first: the year check can load releases from the database
+            var other = GetAlbumsWithTitleOf(album)
+                .Where(a => a.Id != album.Id && MayMove(releaseType, album, a) && AlbumYearMatcher.IsReleasedInYear(a, year.Value))
+                .OrderBy(a => AlbumTypeRank.Distance(releaseType, a.AlbumType) ?? int.MaxValue)
+                .ThenBy(a => a.Id)
+                .FirstOrDefault();
+
+            if (other == null)
+            {
+                return album;
+            }
+
+            _logger.Debug("Release year {0} matches '{1}' ({2}), not '{3}' ({4})", year, other.Title, other.Id, album.Title, album.Id);
+
+            return other;
+        }
+
+        // Mirrors AlbumRepository.GetAlbumsByTitle, which IAlbumService doesn't expose
+        private IEnumerable<Album> GetAlbumsWithTitleOf(Album album)
+        {
+            var cleanTitle = album.Title.CleanArtistName();
+
+            return _albumService.GetAlbumsByArtistMetadataId(album.ArtistMetadataId)
+                .Where(a => a.Title == album.Title || (cleanTitle.IsNotNullOrWhiteSpace() && a.CleanTitle == cleanTitle));
+        }
+
+        // A type in the title moves the release only to an album whose type is as close to it; another type counts as furthest
+        private static bool MayMove(string releaseType, Album mapped, Album other)
+        {
+            if (releaseType == null)
+            {
+                // An album's later pressing can carry the year of a same-title single, so no move to a smaller type, nor from Single, EP or Album to Broadcast or Other
+                var mappedRank = AlbumTypeRank.Of(mapped.AlbumType);
+                var otherRank = AlbumTypeRank.Of(other.AlbumType);
+
+                return mappedRank == null || otherRank >= mappedRank;
+            }
+
+            var mappedDistance = AlbumTypeRank.Distance(releaseType, mapped.AlbumType);
+
+            return mappedDistance == null || AlbumTypeRank.Distance(releaseType, other.AlbumType) <= mappedDistance;
         }
 
         private Album FindAlbumInSearchCriteria(List<Album> albums, string albumTitle, int? releaseYear, string albumType)

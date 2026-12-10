@@ -21,10 +21,15 @@ namespace NzbDrone.Core.CustomFormats
         List<CustomFormat> ParseCustomFormat(EntityHistory history, Artist artist);
         List<CustomFormat> ParseCustomFormat(LocalTrack localTrack);
 
-        // CustomFormatCalculationService gives every file the album's size, as a release has; this fallback reads each file by its own
+        // CustomFormatCalculationService gives every file the album's size, as a release has; these fallbacks read each file by its own
         List<List<CustomFormat>> ParseCustomFormats(List<TrackFile> albumFiles, Artist artist)
         {
             return albumFiles.Select(f => ParseCustomFormat(f, artist)).ToList();
+        }
+
+        List<List<CustomFormat>> ParseCustomFormats(List<LocalTrack> albumTracks)
+        {
+            return albumTracks.Select(t => ParseCustomFormat(t)).ToList();
         }
     }
 
@@ -121,6 +126,19 @@ namespace NzbDrone.Core.CustomFormats
 
         public List<CustomFormat> ParseCustomFormat(LocalTrack localTrack)
         {
+            return ParseCustomFormat(localTrack, _formatService.All(), localTrack.Size);
+        }
+
+        public List<List<CustomFormat>> ParseCustomFormats(List<LocalTrack> albumTracks)
+        {
+            var allCustomFormats = _formatService.All();
+            var albumSize = albumTracks.Sum(t => t.Size);
+
+            return albumTracks.Select(t => ParseCustomFormat(t, allCustomFormats, albumSize)).ToList();
+        }
+
+        private static List<CustomFormat> ParseCustomFormat(LocalTrack localTrack, List<CustomFormat> allCustomFormats, long size)
+        {
             var albumInfo = new ParsedAlbumInfo
             {
                 ArtistName = localTrack.Artist.Name,
@@ -133,12 +151,12 @@ namespace NzbDrone.Core.CustomFormats
             {
                 AlbumInfo = albumInfo,
                 Artist = localTrack.Artist,
-                Size = localTrack.Size,
+                Size = size,
                 Filename = Path.GetFileName(localTrack.Path),
                 IndexerFlags = localTrack.IndexerFlags,
             };
 
-            return ParseCustomFormat(input);
+            return ParseCustomFormat(input, allCustomFormats);
         }
 
         private List<CustomFormat> ParseCustomFormat(CustomFormatInput input)

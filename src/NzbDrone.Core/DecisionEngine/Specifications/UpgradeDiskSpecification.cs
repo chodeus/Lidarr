@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NLog;
 using NzbDrone.Common.Cache;
@@ -8,6 +9,8 @@ using NzbDrone.Core.IndexerSearch.Definitions;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Parser.Model;
+using NzbDrone.Core.Profiles.Qualities;
+using NzbDrone.Core.Qualities;
 
 namespace NzbDrone.Core.DecisionEngine.Specifications
 {
@@ -55,9 +58,7 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
                 }
 
                 var currentQualities = trackFiles.Select(c => c.Quality).Distinct().ToList();
-                var currentFiles = trackFiles.Zip(_formatService.ParseCustomFormats(trackFiles, subject.Artist), (f, customFormats) => (f.Quality, CustomFormats: customFormats))
-                                             .DistinctBy(f => (f.Quality, qualityProfile.CalculateCustomFormatScore(f.CustomFormats)))
-                                             .ToList();
+                var currentFiles = ScoreFilesOnDisk(qualityProfile, subject.Artist, trackFiles);
 
                 _logger.Debug("Comparing file quality with report. Existing files contain {0}", currentQualities.ConcatToString());
 
@@ -95,6 +96,21 @@ namespace NzbDrone.Core.DecisionEngine.Specifications
             }
 
             return Decision.Accept();
+        }
+
+        // The upgrade test above without its missing-track pass, for an import that replaces these files (MoreTracksSpecification)
+        public bool IsUpgrade(Artist artist, List<TrackFile> trackFiles, QualityModel newQuality, List<CustomFormat> newCustomFormats)
+        {
+            var qualityProfile = artist.QualityProfile.Value;
+
+            return _upgradableSpecification.GetUpgradeRejectReason(qualityProfile, ScoreFilesOnDisk(qualityProfile, artist, trackFiles), newQuality, newCustomFormats) == UpgradeableRejectReason.None;
+        }
+
+        private List<(QualityModel Quality, List<CustomFormat> CustomFormats)> ScoreFilesOnDisk(QualityProfile qualityProfile, Artist artist, List<TrackFile> trackFiles)
+        {
+            return trackFiles.Zip(_formatService.ParseCustomFormats(trackFiles, artist), (f, customFormats) => (f.Quality, CustomFormats: customFormats))
+                             .DistinctBy(f => (f.Quality, qualityProfile.CalculateCustomFormatScore(f.CustomFormats)))
+                             .ToList();
         }
     }
 }

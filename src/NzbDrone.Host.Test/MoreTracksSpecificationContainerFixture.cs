@@ -51,7 +51,7 @@ namespace NzbDrone.App.Test
                                 .OfType<MoreTracksSpecification>()
                                 .Single();
 
-            typeof(MoreTracksSpecification).GetField("_upgradableSpecification", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(spec).Should().NotBeNull();
+            typeof(MoreTracksSpecification).GetField("_upgradeDiskSpecification", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(spec).Should().NotBeNull();
         }
     }
 }

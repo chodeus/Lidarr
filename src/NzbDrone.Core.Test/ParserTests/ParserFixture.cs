@@ -190,7 +190,7 @@ namespace NzbDrone.Core.Test.ParserTests
         }
 
         [TestCase("Benny Benassi & The Biz - Satisfaction (Netsky Remix) (2024) [Remix] [FLAC Lossless / WEB]", "Satisfaction", "(Netsky Remix)")]
-        [TestCase("MGMT - Kids (Soulwax Remix) [FLAC]", "Kids", "(Soulwax Remix)")]
+        [TestCase("MGMT - Kids (Soulwax Remix) [FLAC]", "Kids", "(Soulwax Remix)|[FLAC]")]
         [TestCase("Artist Name - Album Title (Some Remix) (2015) FLAC", "Album Title", "(Some Remix)")]
         [TestCase("Artist.Name-Album.Title.(Some.Remix).(2015).FLAC", "Album Title", "(Some Remix)")]
         [TestCase("Artist_Name-Album_Title_(Some_Remix)_(2015)_FLAC", "Album Title", "(Some Remix)")]
@@ -203,10 +203,12 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist Name - Album Title (feat. Some Singer) (2015) FLAC", "Album Title", "(feat. Some Singer)")]
         [TestCase("The Weeknd - Out Of Time (Remix Bundle) (2022) [Remix] [FLAC 24bit Lossless / WEB]", "Out Of Time", "(Remix Bundle)")]
         [TestCase("David Guetta - When We Were Young (The Logical Song) (Steve Aoki & KAAZE Remix) FLAC  16bit 44.1kHz", "When We Were Young", "(The Logical Song)|(Steve Aoki & KAAZE Remix)")]
-        [TestCase("Taylor Swift - Red (Taylor’s Version): She Wrote A Song About Me Chapter (2022) [album] [Explicit] [FLAC 24bit 96kHz] [WEB]", "Red", "")]
-        [TestCase("Artist Name - Album Title (Taylor’s Version) (Deluxe): From The Vault Chapter (2022) [FLAC]", "Album Title", "")]
-        [TestCase("Artist.Name-Red.(Taylors.Version):.She.Wrote.A.Song.About.Me.Chapter.(2022).FLAC", "Red", "")]
-        [TestCase("Artist_Name-Red_(Taylors_Version)_:_Chapter_(2022)_FLAC", "Red", "")]
+        [TestCase("Taylor Swift - Red (Taylor’s Version): She Wrote A Song About Me Chapter (2022) [album] [Explicit] [FLAC 24bit 96kHz] [WEB]", "Red", "(Taylor’s Version)")]
+        [TestCase("Artist Name - Album Title (Taylor’s Version) (Deluxe): From The Vault Chapter (2022) [FLAC]", "Album Title", "(Taylor’s Version)|(Deluxe)")]
+        [TestCase("Artist.Name-Red.(Taylors.Version):.She.Wrote.A.Song.About.Me.Chapter.(2022).FLAC", "Red", "(Taylors Version)")]
+        [TestCase("Artist_Name-Red_(Taylors_Version)_:_Chapter_(2022)_FLAC", "Red", "(Taylors Version)")]
+        [TestCase("Artist Name - Album Title [Some Remixer Remix] MP3 320kbps  CBR", "Album Title", "[Some Remixer Remix]")]
+        [TestCase("Artist Name - Album Title [Some Remixer Remix]-WEB-FLAC-2016 FLAC  16bit 44.1kHz", "Album Title", "[Some Remixer Remix]")]
         [TestCase("Artist Name - Album Title (2001) [Album] [FLAC Lossless / WEB]", "Album Title", "")]
         [TestCase("Bad Movie Cast - Bad: The Soundtrack (2024) [FLAC (M4A) Lossless] [WEB]", "Bad: The Soundtrack", "")]
         [TestCase("Phil Collins - A Hot Night in Paris {Live; 2019 Remaster} (1999) [FLAC 24bit 96kHz] [WEB]", "A Hot Night in Paris {Live; 2019 Remaster", "")]
@@ -216,6 +218,23 @@ namespace NzbDrone.Core.Test.ParserTests
             var parseResult = Parser.Parser.ParseAlbumTitle(postTitle);
             parseResult.AlbumTitle.Should().Be(title);
             string.Join("|", parseResult.AlbumQualifiers).Should().Be(qualifiers);
+        }
+
+        [TestCase("Taylor Swift - Red (Taylor’s Version): She Wrote A Song About Me Chapter (2022) [album] [Explicit] [FLAC 24bit 96kHz] [WEB]", "Red")]
+        [TestCase("Artist Name - Album Title (Taylor’s Version) (Deluxe): From The Vault Chapter (2022) [FLAC]", "Album Title")]
+        [TestCase("Artist.Name-Red.(Taylors.Version):.She.Wrote.A.Song.About.Me.Chapter.(2022).FLAC", "Red")]
+        [TestCase("Artist_Name-Red_(Taylors_Version)_:_Chapter_(2022)_FLAC", "Red")]
+        public void should_look_up_a_title_that_goes_on_after_a_colon_without_its_qualifiers(string postTitle, string title)
+        {
+            Parser.Parser.ParseAlbumTitle(postTitle).AlbumTitles().Should().Equal(title);
+        }
+
+        [TestCase("Artist Name - Album Title [Some Remixer Remix] MP3 320kbps  CBR", "Album Title")]
+        [TestCase("Artist Name - Album Title [Some Remixer Remix]-WEB-FLAC-2016 FLAC  16bit 44.1kHz", "Album Title")]
+        [TestCase("Artist Name - Album Title (Some Remix) [FLAC] (Size: 447 MB)", "Album Title (Some Remix)", "Album Title")]
+        public void should_look_up_a_title_with_its_round_qualifiers_up_to_a_square_one(string postTitle, params string[] titles)
+        {
+            Parser.Parser.ParseAlbumTitle(postTitle).AlbumTitles().Should().Equal(titles);
         }
 
         [Test]

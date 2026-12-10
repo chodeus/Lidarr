@@ -15,6 +15,9 @@ namespace NzbDrone.Core.Parser.Model
         public string ReleaseTitle { get; set; }
         public string AlbumTitle { get; set; }
         public List<string> AlbumQualifiers { get; set; } = new List<string>();
+
+        // "Red (Taylor's Version): … Chapter" goes on after its groups, so the lookup leaves them out
+        public bool AlbumTitleContinues { get; set; }
         public string ArtistName { get; set; }
         public string AlbumType { get; set; }
         public ArtistTitleInfo ArtistTitleInfo { get; set; }
@@ -35,7 +38,8 @@ namespace NzbDrone.Core.Parser.Model
         // Longest first, then the later brackets first, as a remix tag usually comes last; the plain title last
         public IEnumerable<string> AlbumTitles()
         {
-            var qualifiers = AlbumQualifiers.Take(MaxQualifiers).ToList();
+            // Round groups up to the first square one, which is mostly a tag such as "[FLAC]" and is left to the remix check
+            var qualifiers = AlbumTitleContinues ? new List<string>() : AlbumQualifiers.TakeWhile(q => q.StartsWith('(')).Take(MaxQualifiers).ToList();
 
             return Enumerable.Range(1, (1 << qualifiers.Count) - 1)
                 .OrderByDescending(mask => BitOperations.PopCount((uint)mask))

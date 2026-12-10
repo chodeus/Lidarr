@@ -125,21 +125,40 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Identification
         public void AddString(string key, string value, string target)
         {
             // Adds a penaltly based on the distance between value and target
+            Add(key, StringPenalty(value, target));
+        }
+
+        // An alias match counts a little worse than the name, so the artist a name belongs to wins over another artist sharing it as an alias
+        public const double AliasPenalty = 0.05;
+
+        // Penalty against the closest of a name's spellings or its aliases; an alias that cleans to nothing would match an untagged file
+        public void AddStringToClosest(string key, string value, IEnumerable<string> names, IEnumerable<string> aliases)
+        {
+            var namePenalty = names.Select(n => StringPenalty(value, n)).DefaultIfEmpty(StringPenalty(value, null)).Min();
+            var aliasPenalty = aliases.Where(a => Clean(a ?? string.Empty).Length > 0)
+                                      .Select(a => Math.Min(1.0, StringPenalty(value, a) + AliasPenalty))
+                                      .DefaultIfEmpty(1.0)
+                                      .Min();
+
+            Add(key, Math.Min(namePenalty, aliasPenalty));
+        }
+
+        private static double StringPenalty(string value, string target)
+        {
             var cleanValue = Clean(value ?? string.Empty);
             var cleanTarget = Clean(target ?? string.Empty);
 
             if (cleanValue.IsNullOrWhiteSpace() && cleanTarget.IsNotNullOrWhiteSpace())
             {
-                Add(key, 1.0);
+                return 1.0;
             }
-            else if (cleanValue.IsNullOrWhiteSpace() && cleanTarget.IsNullOrWhiteSpace())
+
+            if (cleanValue.IsNullOrWhiteSpace() && cleanTarget.IsNullOrWhiteSpace())
             {
-                Add(key, 0.0);
+                return 0.0;
             }
-            else
-            {
-                Add(key, 1.0 - cleanValue.LevenshteinCoefficient(cleanTarget));
-            }
+
+            return 1.0 - cleanValue.LevenshteinCoefficient(cleanTarget);
         }
 
         public void AddBool(string key, bool expr)

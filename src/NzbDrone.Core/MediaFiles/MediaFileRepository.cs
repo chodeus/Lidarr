@@ -17,12 +17,16 @@ namespace NzbDrone.Core.MediaFiles
         List<TrackFile> GetFilesWithBasePath(string path);
         List<TrackFile> GetFileWithPath(List<string> paths);
         TrackFile GetFileWithPath(string path);
+        List<TrackFile> GetFilesByPaths(List<string> paths);
         void DeleteFilesByAlbum(int albumId);
         void UnlinkFilesByAlbum(int albumId);
     }
 
     public class MediaFileRepository : BasicRepository<TrackFile>, IMediaFileRepository
     {
+        // SQLite takes one parameter per path: stays under its 999 limit before 3.32
+        private const int PathBatchSize = 500;
+
         public MediaFileRepository(IMainDatabase database, IEventAggregator eventAggregator)
             : base(database, eventAggregator)
         {
@@ -136,6 +140,14 @@ namespace NzbDrone.Core.MediaFiles
 
             var joined = all.Join(paths, x => x.Path, x => x, (file, path) => file, PathEqualityComparer.Instance).ToList();
             return joined;
+        }
+
+        public List<TrackFile> GetFilesByPaths(List<string> paths)
+        {
+            return paths.Distinct().Chunk(PathBatchSize)
+                .Select(chunk => chunk.ToList())
+                .SelectMany(batch => _database.Query<TrackFile>(new SqlBuilder(_database.DatabaseType).Where<TrackFile>(x => batch.Contains(x.Path))))
+                .ToList();
         }
 
         private TrackFile MapTrack(Dictionary<int, TrackFile> dict, TrackFile file, Track track)

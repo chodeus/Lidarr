@@ -13,6 +13,7 @@ using NzbDrone.Core.History;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.TrackImport;
 using NzbDrone.Core.MediaFiles.TrackImport.Aggregation;
+using NzbDrone.Core.MediaFiles.TrackImport.Aggregation.Aggregators;
 using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Parser.Model;
@@ -132,6 +133,10 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
             Mocker.GetMock<IMediaFileService>()
                 .Setup(c => c.FilterUnchangedFiles(It.IsAny<List<IFileInfo>>(), It.IsAny<FilterFilesType>()))
                 .Returns((List<IFileInfo> files, FilterFilesType filter) => files);
+
+            Mocker.GetMock<IMediaFileService>()
+                .Setup(c => c.GetFilesByPaths(It.IsAny<List<string>>()))
+                .Returns(new List<TrackFile>());
 
             Mocker.GetMock<IHistoryService>()
                 .Setup(x => x.Find(It.IsAny<string>(), It.IsAny<EntityHistoryEventType>()))
@@ -476,8 +481,32 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
             result.Single().Item.SceneName.Should().BeNull();
         }
 
+        private void GivenSavedFiles(params TrackFile[] trackFiles)
+        {
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
+                  .Returns((List<string> paths) => trackFiles.Where(x => paths.Contains(x.Path)).ToList());
+        }
+
+        private void GivenIdentifiedWith(params LocalTrack[] joinedLibraryTracks)
+        {
+            Mocker.GetMock<IIdentificationService>()
+                .Setup(s => s.Identify(It.IsAny<List<LocalTrack>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerConfig>()))
+                .Returns((List<LocalTrack> tracks, IdentificationOverrides idOverrides, ImportDecisionMakerConfig config) =>
+                {
+                    var ret = new LocalAlbumRelease(tracks) { AlbumRelease = _albumRelease, ExistingTracks = joinedLibraryTracks.ToList(), TrackMapping = new TrackMapping() };
+                    ret.PopulateMatch();
+                    return new List<LocalAlbumRelease> { ret };
+                });
+        }
+
+        private static LocalTrack JoinedLibraryTrack(string path)
+        {
+            return new LocalTrack { Path = path, ExistingFile = true, AdditionalFile = true, Tracks = new List<Track> { new Track() } };
+        }
+
         [Test]
-        public void should_give_the_grab_title_to_downloaded_inputs_but_not_to_inputs_in_the_artist_folder()
+        public void should_give_inputs_in_the_artist_folder_their_saved_title_and_downloaded_inputs_the_grab_title()
         {
             GivenAugmentationSuccess();
             GivenSpecifications(_pass1);
@@ -486,55 +515,149 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
             var libraryPath = @"C:\Music\Artist\Album\01 - Track.flac".AsOsAgnostic();
             var downloadedPath = @"C:\Test\Unsorted\Artist - Album\02 - Track.flac".AsOsAgnostic();
             GivenAudioFiles(new[] { libraryPath, downloadedPath });
-
-            Mocker.GetMock<IIdentificationService>()
-                .Setup(s => s.Identify(It.IsAny<List<LocalTrack>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerConfig>()))
-                .Returns((List<LocalTrack> tracks, IdentificationOverrides idOverrides, ImportDecisionMakerConfig config) =>
-                {
-                    var ret = new LocalAlbumRelease(tracks) { AlbumRelease = _albumRelease, ExistingTracks = new List<LocalTrack>(), TrackMapping = new TrackMapping() };
-                    ret.PopulateMatch();
-                    return new List<LocalAlbumRelease> { ret };
-                });
+            GivenIdentifiedWith();
+            GivenSavedFiles(new TrackFile { Path = libraryPath, SceneName = "Artist - Album (2019) [FLAC] [CD]" });
 
             var itemInfo = GivenDownload("dl-1", "Artist - Album (2020) [FLAC] [WEB]");
 
             var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
 
             result.Should().HaveCount(2);
-            result.Single(x => x.Item.Path == libraryPath).Item.SceneName.Should().BeNull();
+            result.Single(x => x.Item.Path == libraryPath).Item.SceneName.Should().Be("Artist - Album (2019) [FLAC] [CD]");
             result.Single(x => x.Item.Path == downloadedPath).Item.SceneName.Should().Be("Artist - Album (2020) [FLAC] [WEB]");
         }
 
         [Test]
-        public void should_not_give_library_files_joined_to_the_release_the_grab_title()
+        public void should_give_library_files_joined_to_the_release_their_saved_title()
         {
             GivenAugmentationSuccess();
             GivenSpecifications(_pass1);
 
-            var libraryTrack = new LocalTrack
-            {
-                Path = @"C:\Music\Artist\Album\02 - Track.flac".AsOsAgnostic(),
-                ExistingFile = true,
-                AdditionalFile = true,
-                Tracks = new List<Track> { new Track() }
-            };
-
-            Mocker.GetMock<IIdentificationService>()
-                .Setup(s => s.Identify(It.IsAny<List<LocalTrack>>(), It.IsAny<IdentificationOverrides>(), It.IsAny<ImportDecisionMakerConfig>()))
-                .Returns((List<LocalTrack> tracks, IdentificationOverrides idOverrides, ImportDecisionMakerConfig config) =>
-                {
-                    var ret = new LocalAlbumRelease(tracks.Append(libraryTrack).ToList());
-                    ret.AlbumRelease = _albumRelease;
-                    return new List<LocalAlbumRelease> { ret };
-                });
+            _artist.Path = @"C:\Music\Artist".AsOsAgnostic();
+            var libraryPath = @"C:\Music\Artist\Album\02 - Track.flac".AsOsAgnostic();
+            GivenIdentifiedWith(JoinedLibraryTrack(libraryPath));
+            GivenSavedFiles(new TrackFile { Path = libraryPath, SceneName = "Artist - Album (2019) [FLAC] [CD]" });
 
             var itemInfo = GivenDownload("dl-1", "Artist - Album (2020) [FLAC] [WEB]");
 
             var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
 
             result.Should().HaveCount(2);
-            result.Single(x => x.Item.ExistingFile).Item.SceneName.Should().BeNull();
-            result.Single(x => !x.Item.ExistingFile).Item.SceneName.Should().Be("Artist - Album (2020) [FLAC] [WEB]");
+            result.Single(x => x.Item.Path == libraryPath).Item.SceneName.Should().Be("Artist - Album (2019) [FLAC] [CD]");
+            result.Single(x => x.Item.Path != libraryPath).Item.SceneName.Should().Be("Artist - Album (2020) [FLAC] [WEB]");
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void should_leave_a_library_file_without_a_saved_title_unset(bool saved)
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            _artist.Path = @"C:\Music\Artist".AsOsAgnostic();
+            var libraryPath = @"C:\Music\Artist\Album\02 - Track.flac".AsOsAgnostic();
+            GivenIdentifiedWith(JoinedLibraryTrack(libraryPath));
+            GivenSavedFiles(saved ? new[] { new TrackFile { Path = libraryPath } } : Array.Empty<TrackFile>());
+
+            var itemInfo = GivenDownload("dl-1", "Artist - Album (2020) [FLAC] [WEB]");
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
+
+            result.Single(x => x.Item.Path == libraryPath).Item.SceneName.Should().BeNull();
+        }
+
+        [Test]
+        public void should_give_a_joined_file_outside_the_artist_folder_the_grab_title()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            _artist.Path = @"C:\Music\Artist".AsOsAgnostic();
+            var outsidePath = @"C:\Old Music\Artist\Album\02 - Track.flac".AsOsAgnostic();
+            GivenIdentifiedWith(JoinedLibraryTrack(outsidePath));
+            GivenSavedFiles(new TrackFile { Path = outsidePath, SceneName = "Artist - Album (2019) [FLAC] [CD]" });
+
+            var itemInfo = GivenDownload("dl-1", "Artist - Album (2020) [FLAC] [WEB]");
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
+
+            result.Single(x => x.Item.Path == outsidePath).Item.SceneName.Should().Be("Artist - Album (2020) [FLAC] [WEB]");
+        }
+
+        [Test]
+        public void should_not_look_up_saved_files_without_library_tracks()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            _artist.Path = @"C:\Music\Artist".AsOsAgnostic();
+            GivenIdentifiedWith();
+
+            var itemInfo = GivenDownload("dl-1", "Artist - Album (2020) [FLAC] [WEB]");
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
+
+            result.Single().Item.SceneName.Should().Be("Artist - Album (2020) [FLAC] [WEB]");
+            Mocker.GetMock<IMediaFileService>().Verify(s => s.GetFilesByPaths(It.IsAny<List<string>>()), Times.Never());
+        }
+
+        [Test]
+        public void should_keep_the_saved_title_of_a_library_file_that_identification_joins_to_the_release()
+        {
+            _artist.Path = @"C:\Music\Artist".AsOsAgnostic();
+            _album.Title = "Album";
+            _album.ArtistMetadata = new ArtistMetadata { ForeignArtistId = "artist-1", Name = "Artist" };
+            _albumRelease.Media = new List<Medium> { new Medium { Number = 1, Format = "CD" } };
+            _albumRelease.Country = new List<string>();
+            _albumRelease.Label = new List<string>();
+            _albumRelease.Tracks = new List<Track>
+            {
+                new Track { Title = "One", AbsoluteTrackNumber = 1, MediumNumber = 1, ArtistMetadata = _album.ArtistMetadata.Value },
+                new Track { Title = "Two", AbsoluteTrackNumber = 2, MediumNumber = 1, ArtistMetadata = _album.ArtistMetadata.Value }
+            };
+
+            var downloadedPath = @"C:\Test\Unsorted\Artist - Album\01 - One.flac".AsOsAgnostic();
+            var libraryPath = @"C:\Music\Artist\Album\02 - Two.flac".AsOsAgnostic();
+            FileSystem.AddFile(libraryPath, new MockFileData(string.Empty));
+            GivenAudioFiles(new[] { downloadedPath });
+
+            Mocker.GetMock<IAudioTagService>()
+                  .Setup(s => s.ReadTags(It.IsAny<string>()))
+                  .Returns((string path) => new ParsedTrackInfo
+                  {
+                      ArtistTitle = "Artist",
+                      AlbumTitle = "Album",
+                      Title = path == libraryPath ? "Two" : "One",
+                      TrackNumbers = new[] { path == libraryPath ? 2 : 1 },
+                      DiscNumber = 1
+                  });
+
+            Mocker.GetMock<ICandidateService>()
+                  .Setup(s => s.GetDbCandidatesFromTags(It.IsAny<LocalAlbumRelease>(), It.IsAny<IdentificationOverrides>(), It.IsAny<bool>()))
+                  .Returns(new List<CandidateAlbumRelease>
+                  {
+                      new CandidateAlbumRelease(_albumRelease) { ExistingTracks = new List<TrackFile> { new TrackFile { Path = libraryPath, Quality = _quality } } }
+                  });
+
+            Mocker.GetMock<ITrackService>()
+                  .Setup(s => s.GetTracksByReleases(It.IsAny<List<int>>()))
+                  .Returns(new List<Track>());
+
+            GivenSavedFiles(new TrackFile { Path = libraryPath, SceneName = "Artist - Album (2019) [FLAC] [CD]" });
+
+            Mocker.SetConstant<IEnumerable<IAggregate<LocalTrack>>>(new List<IAggregate<LocalTrack>>());
+            Mocker.SetConstant<IEnumerable<IAggregate<LocalAlbumRelease>>>(new List<IAggregate<LocalAlbumRelease>>());
+            Mocker.SetConstant<IAugmentingService>(Mocker.Resolve<AugmentingService>());
+            Mocker.SetConstant<IIdentificationService>(Mocker.Resolve<IdentificationService>());
+            GivenSpecifications(_pass1);
+
+            var itemInfo = GivenDownload("dl-1", "Artist - Album (2020) [FLAC] [WEB]");
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true, SingleRelease = true, IncludeExisting = true });
+
+            result.Should().HaveCount(2);
+            result.Single(x => x.Item.Path == libraryPath).Item.SceneName.Should().Be("Artist - Album (2019) [FLAC] [CD]");
+            result.Single(x => x.Item.Path == downloadedPath).Item.SceneName.Should().Be("Artist - Album (2020) [FLAC] [WEB]");
         }
     }
 }

@@ -83,6 +83,9 @@ namespace NzbDrone.Core.MediaFiles
                 artistIds = new List<int>();
             }
 
+            // First read, before any folder is cleaned: GetArtists throws for an id that is gone or repeated. StillStored reads again for artists deleted during the scan
+            var artists = artistIds.Any() ? _artistService.GetStoredArtists(artistIds) : new List<Artist>();
+
             var mediaFileList = new List<IFileInfo>();
 
             var musicFilesStopwatch = Stopwatch.StartNew();
@@ -106,16 +109,14 @@ namespace NzbDrone.Core.MediaFiles
                     if (!_diskProvider.FolderExists(rootFolder.Path))
                     {
                         _logger.Warn("Artists' root folder ({0}) doesn't exist.", rootFolder.Path);
-                        var skippedArtists = _artistService.GetArtists(artistIds);
-                        skippedArtists.ForEach(x => _eventAggregator.PublishEvent(new ArtistScanSkippedEvent(x, ArtistScanSkippedReason.RootFolderDoesNotExist)));
+                        artists.ForEach(x => _eventAggregator.PublishEvent(new ArtistScanSkippedEvent(x, ArtistScanSkippedReason.RootFolderDoesNotExist)));
                         return;
                     }
 
                     if (_diskProvider.FolderEmpty(rootFolder.Path))
                     {
                         _logger.Warn("Artists' root folder ({0}) is empty.", rootFolder.Path);
-                        var skippedArtists = _artistService.GetArtists(artistIds);
-                        skippedArtists.ForEach(x => _eventAggregator.PublishEvent(new ArtistScanSkippedEvent(x, ArtistScanSkippedReason.RootFolderIsEmpty)));
+                        artists.ForEach(x => _eventAggregator.PublishEvent(new ArtistScanSkippedEvent(x, ArtistScanSkippedReason.RootFolderIsEmpty)));
                         return;
                     }
                 }
@@ -142,12 +143,10 @@ namespace NzbDrone.Core.MediaFiles
                 mediaFileList.AddRange(files);
             }
 
-            var artists = _artistService.GetArtists(artistIds);
-
             // Check for missing artist folders if specific artists are being scanned
             if (artistIds != null && artistIds.Any())
             {
-                foreach (var artist in artists)
+                foreach (var artist in StillStored(artists))
                 {
                     if (!_diskProvider.FolderExists(artist.Path))
                     {
@@ -240,13 +239,19 @@ namespace NzbDrone.Core.MediaFiles
 
             _logger.Debug($"Updated info for {updatedFiles.Count} known files");
 
-            foreach (var artist in artists)
+            foreach (var artist in StillStored(artists))
             {
                 CompletedScanning(artist);
             }
 
             importStopwatch.Stop();
             _logger.Debug("Track import complete for:\n{0} [{1}]", folders.ConcatToString("\n"), importStopwatch.Elapsed);
+        }
+
+        // Read again before acting on an artist's folder: one deleted or moved while the scan ran must not get a folder or files at its old path
+        private List<Artist> StillStored(List<Artist> artists)
+        {
+            return artists.Any() ? _artistService.GetStoredArtists(artists.Select(a => a.Id)) : new List<Artist>();
         }
 
         private void CleanMediaFiles(string folder, List<string> mediaFileList)

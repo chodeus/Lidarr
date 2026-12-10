@@ -10,6 +10,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Http;
 using NzbDrone.Core.Blocklisting;
 using NzbDrone.Core.Configuration;
+using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.Localization;
 using NzbDrone.Core.MediaFiles.TorrentInfo;
 using NzbDrone.Core.Parser.Model;
@@ -18,7 +19,7 @@ using NzbDrone.Core.Validation;
 
 namespace NzbDrone.Core.Download.Clients.QBittorrent
 {
-    public class QBittorrent : TorrentClientBase<QBittorrentSettings>
+    public class QBittorrent : TorrentClientBase<QBittorrentSettings>, ITorrentPresenceCheck
     {
         private readonly IQBittorrentProxySelector _proxySelector;
         private readonly ICached<SeedingTimeCacheEntry> _seedingTimeCache;
@@ -81,7 +82,29 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             var moveToTop = (isRecentAlbum && Settings.RecentMusicPriority == (int)QBittorrentPriority.First) || (!isRecentAlbum && Settings.OlderMusicPriority == (int)QBittorrentPriority.First);
             var forceStart = (QBittorrentState)Settings.InitialState == QBittorrentState.ForceStart;
 
-            Proxy.AddTorrentFromUrl(magnetLink, addHasSetShareLimits && setShareLimits ? remoteAlbum.SeedConfiguration : null, Settings);
+            try
+            {
+                Proxy.AddTorrentFromUrl(magnetLink, addHasSetShareLimits && setShareLimits ? remoteAlbum.SeedConfiguration : null, Settings);
+            }
+            catch (QBittorrentAddFailedException ex)
+            {
+                // Older qBittorrent versions answer a torrent they already have with "Fails." instead of 409
+                if (HasTorrent(hash))
+                {
+                    throw new ReleaseAlreadyInDownloadClientException(remoteAlbum.Release, hash, Definition.Id, Definition.Name, "qBittorrent already has this torrent", ex);
+                }
+
+                throw;
+            }
+            catch (DownloadClientException ex) when (ex.InnerException is HttpException httpException && httpException.Response.StatusCode is HttpStatusCode.Conflict)
+            {
+                if (HasTorrent(hash))
+                {
+                    throw new ReleaseAlreadyInDownloadClientException(remoteAlbum.Release, hash, Definition.Id, Definition.Name, "qBittorrent already has this torrent", ex);
+                }
+
+                throw new DownloadClientRejectedReleaseException(remoteAlbum.Release, "qBittorrent rejected the magnet link due to a conflict", ex);
+            }
 
             if ((!addHasSetShareLimits && setShareLimits) || moveToTop || forceStart)
             {
@@ -138,7 +161,29 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
             var moveToTop = (isRecentAlbum && Settings.RecentMusicPriority == (int)QBittorrentPriority.First) || (!isRecentAlbum && Settings.OlderMusicPriority == (int)QBittorrentPriority.First);
             var forceStart = (QBittorrentState)Settings.InitialState == QBittorrentState.ForceStart;
 
-            Proxy.AddTorrentFromFile(filename, fileContent, addHasSetShareLimits ? remoteAlbum.SeedConfiguration : null, Settings);
+            try
+            {
+                Proxy.AddTorrentFromFile(filename, fileContent, addHasSetShareLimits ? remoteAlbum.SeedConfiguration : null, Settings);
+            }
+            catch (QBittorrentAddFailedException ex)
+            {
+                // Older qBittorrent versions answer a torrent they already have with "Fails." instead of 409
+                if (HasTorrent(hash))
+                {
+                    throw new ReleaseAlreadyInDownloadClientException(remoteAlbum.Release, hash, Definition.Id, Definition.Name, "qBittorrent already has this torrent", ex);
+                }
+
+                throw;
+            }
+            catch (DownloadClientException ex) when (ex.InnerException is HttpException httpException && httpException.Response.StatusCode is HttpStatusCode.Conflict)
+            {
+                if (HasTorrent(hash))
+                {
+                    throw new ReleaseAlreadyInDownloadClientException(remoteAlbum.Release, hash, Definition.Id, Definition.Name, "qBittorrent already has this torrent", ex);
+                }
+
+                throw new DownloadClientRejectedReleaseException(remoteAlbum.Release, "qBittorrent rejected the torrent file due to a conflict", ex);
+            }
 
             if ((!addHasSetShareLimits && setShareLimits) || moveToTop || forceStart)
             {
@@ -211,6 +256,26 @@ namespace NzbDrone.Core.Download.Clients.QBittorrent
 
             _logger.Warn("Failed to load torrent '{0}' within 500 ms, skipping additional parameters.", hash);
             return false;
+        }
+
+        // A failed check counts as no: a conflict stays a plain rejection, and a remembered one is let through
+        public bool HasTorrent(string infoHash)
+        {
+            try
+            {
+                // API v1's torrent check can't tell a missing torrent apart
+                if (ProxyApiVersion < new Version(2, 0))
+                {
+                    return false;
+                }
+
+                return Proxy.IsTorrentLoaded(infoHash.ToLowerInvariant(), Settings);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "Unable to check whether qBittorrent already has {0}", infoHash);
+                return false;
+            }
         }
 
         public override string Name => "qBittorrent";

@@ -6,6 +6,7 @@ using System.Linq;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
+using NzbDrone.Common;
 using NzbDrone.Common.Cache;
 using NzbDrone.Common.Disk;
 using NzbDrone.Core.CustomFormats;
@@ -214,12 +215,16 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
         }
 
         [Test]
-        public void should_score_a_library_row_by_its_saved_title()
+        public void should_show_a_library_row_with_its_saved_flags_and_score_it_by_its_saved_title_and_flags()
         {
             Mocker.SetConstant<ICustomFormatCalculationService>(Mocker.Resolve<CustomFormatCalculationService>());
             Mocker.GetMock<ICustomFormatService>()
                   .Setup(s => s.All())
-                  .Returns(new List<CustomFormat> { new CustomFormat("WEB", new ReleaseTitleSpecification { Value = @"\bWEB\b" }) { Id = 1 } });
+                  .Returns(new List<CustomFormat>
+                  {
+                      new CustomFormat("WEB", new ReleaseTitleSpecification { Value = @"\bWEB\b" }) { Id = 1 },
+                      new CustomFormat("Freeleech", new IndexerFlagSpecification { Value = (int)IndexerFlags.Freeleech }) { Id = 2 }
+                  });
 
             var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
             var release = new AlbumRelease { Album = new Album { Id = 1, Artist = artist } };
@@ -238,7 +243,9 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
                   .Returns((List<IFileInfo> files, FilterFilesType filter) => files);
             Mocker.GetMock<IMediaFileService>()
                   .Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
-                  .Returns((List<string> paths) => paths.Where(x => x == _libraryPath).Select(x => new TrackFile { Path = x, SceneName = "Artist - Album (2019) [FLAC] [WEB]" }).ToList());
+                  .Returns((List<string> paths) => paths.Where(x => x == _libraryPath)
+                                                        .Select(x => new TrackFile { Path = x, SceneName = "Artist - Album (2019) [FLAC] [WEB]", IndexerFlags = IndexerFlags.Freeleech })
+                                                        .ToLookup(x => x.Path, PathEqualityComparer.Instance));
 
             Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalTrack>>>(new List<IImportDecisionEngineSpecification<LocalTrack>>());
             Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>>>(new List<IImportDecisionEngineSpecification<LocalAlbumRelease>>());
@@ -246,7 +253,9 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
 
             var result = Subject.GetMediaFiles(_libraryPath, null, null, FilterFilesType.None, false);
 
-            result.Should().ContainSingle().Which.CustomFormats.Select(f => f.Name).Should().Equal("WEB");
+            var row = result.Should().ContainSingle().Subject;
+            row.IndexerFlags.Should().Be((int)IndexerFlags.Freeleech);
+            row.CustomFormats.Select(f => f.Name).Should().BeEquivalentTo("WEB", "Freeleech");
         }
 
         [Test]

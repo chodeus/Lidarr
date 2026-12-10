@@ -334,7 +334,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
 
                     if (decision.Item.Artist != null)
                     {
-                        // Score the row with its own release group and flags, as Execute imports it
+                        // Score the row with its own release group and flags; files imported from a download take the grab's flags instead
                         decision.Item.ReleaseGroup = item.ReleaseGroup;
                         decision.Item.IndexerFlags = (IndexerFlags)item.IndexerFlags;
                         item.CustomFormats = _formatCalculator.ParseCustomFormat(decision.Item);

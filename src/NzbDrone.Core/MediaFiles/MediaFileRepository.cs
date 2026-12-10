@@ -19,7 +19,6 @@ namespace NzbDrone.Core.MediaFiles
         List<TrackFile> GetFilesWithBasePath(string path);
         List<TrackFile> GetFileWithPath(List<string> paths);
         TrackFile GetFileWithPath(string path);
-        List<TrackFile> GetFilesByPaths(List<string> paths);
         void DeleteFilesByAlbum(int albumId);
         void UnlinkFilesByAlbum(int albumId);
     }
@@ -148,13 +147,6 @@ namespace NzbDrone.Core.MediaFiles
             }
 
             return MatchPaths(QueryWithTracks(new SqlBuilder(_database.DatabaseType)), paths).Select(x => x.File).ToList();
-        }
-
-        public List<TrackFile> GetFilesByPaths(List<string> paths)
-        {
-            return PathBatches(paths)
-                .SelectMany(batch => _database.Query<TrackFile>(new SqlBuilder(_database.DatabaseType).Where<TrackFile>(x => batch.Contains(x.Path))))
-                .ToList();
         }
 
         private static List<(TrackFile File, string Requested)> MatchPaths(IEnumerable<TrackFile> files, List<string> paths)

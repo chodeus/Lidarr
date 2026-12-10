@@ -172,57 +172,6 @@ namespace NzbDrone.Core.Test.MediaFiles
         }
 
         [Test]
-        public void get_files_by_paths_should_return_the_saved_file_at_each_known_path()
-        {
-            var saved = new TrackFile
-            {
-                Path = @"C:\Test\Music\Artist\Album\01 - Track.flac".AsOsAgnostic(),
-                SceneName = "Artist - Album (2020) [FLAC] [WEB]",
-                Quality = new QualityModel(Quality.FLAC)
-            };
-            Db.Insert(saved);
-
-            var files = Subject.GetFilesByPaths(new List<string> { saved.Path, @"C:\Test\Music\Artist\Album\02 - Track.flac".AsOsAgnostic() });
-
-            files.Should().ContainSingle();
-            files.Single().Path.Should().Be(saved.Path);
-            files.Single().SceneName.Should().Be("Artist - Album (2020) [FLAC] [WEB]");
-        }
-
-        [Test]
-        public void get_files_by_paths_should_return_no_files_for_no_paths()
-        {
-            Subject.GetFilesByPaths(new List<string>()).Should().BeEmpty();
-        }
-
-        [Test]
-        public void get_files_by_paths_should_read_every_batch()
-        {
-            var saved = Enumerable.Range(1, 1001)
-                .Select(i => new TrackFile { Path = $@"C:\Test\Music\Artist\Album\{i:D4} - Track.flac".AsOsAgnostic(), Quality = new QualityModel(Quality.FLAC) })
-                .ToList();
-            Db.InsertMany(saved);
-
-            var files = Subject.GetFilesByPaths(saved.Select(x => x.Path).ToList());
-
-            files.Select(x => x.Path).Should().BeEquivalentTo(saved.Select(x => x.Path));
-        }
-
-        [Test]
-        public void get_files_by_paths_should_return_each_file_once_when_its_path_repeats_in_another_batch()
-        {
-            var saved = Enumerable.Range(1, 501)
-                .Select(i => new TrackFile { Path = $@"C:\Test\Music\Artist\Album\{i:D4} - Track.flac".AsOsAgnostic(), Quality = new QualityModel(Quality.FLAC) })
-                .ToList();
-            Db.InsertMany(saved);
-
-            var files = Subject.GetFilesByPaths(saved.Select(x => x.Path).Append(saved[0].Path).ToList());
-
-            files.Should().HaveCount(501);
-            files.Select(x => x.Path).Should().OnlyHaveUniqueItems();
-        }
-
-        [Test]
         public void get_file_with_path_list_should_return_a_saved_file_with_its_tracks()
         {
             VerifyData();

@@ -9,6 +9,7 @@ using Moq;
 using NUnit.Framework;
 using NzbDrone.Common.Disk;
 using NzbDrone.Core.Configuration;
+using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.Extras;
 using NzbDrone.Core.Extras.Files;
@@ -39,6 +40,7 @@ namespace NzbDrone.Core.Test.MediaFiles
         private AlbumRelease _release;
         private Track _track;
         private string _download;
+        private string _albumFolder;
         private List<string> _recycled;
         private FakeMetadataConsumer _metadata;
         private FakeMetadataConsumer _laterMetadata;
@@ -72,12 +74,8 @@ namespace NzbDrone.Core.Test.MediaFiles
             Mocker.SetConstant<ITrackService>(Mocker.Resolve<TrackService>());
 
             Mocker.GetMock<IConfigService>().SetupGet(c => c.ImportExtraFiles).Returns(true);
-            Mocker.GetMock<IConfigService>().SetupGet(c => c.ExtraFileExtensions).Returns("lrc,log");
+            Mocker.GetMock<IConfigService>().SetupGet(c => c.ExtraFileExtensions).Returns("lrc,cue,log");
 
-            Mocker.SetConstant<IExtraFileRepository<LyricFile>>(Mocker.Resolve<LyricFileRepository>());
-            Mocker.SetConstant<ILyricFileService>(Mocker.Resolve<LyricFileService>());
-            Mocker.SetConstant<IExtraFileRepository<OtherExtraFile>>(Mocker.Resolve<OtherExtraFileRepository>());
-            Mocker.SetConstant<IOtherExtraFileService>(Mocker.Resolve<OtherExtraFileService>());
             Mocker.SetConstant<IExtraFileRepository<MetadataFile>>(Mocker.Resolve<MetadataFileRepository>());
             Mocker.SetConstant<IMetadataFileService>(Mocker.Resolve<MetadataFileService>());
 
@@ -89,6 +87,11 @@ namespace NzbDrone.Core.Test.MediaFiles
                       _recycled.Add(Path.GetFileName(path));
                       File.Delete(path);
                   });
+
+            Mocker.SetConstant<IExtraFileRepository<LyricFile>>(Mocker.Resolve<LyricFileRepository>());
+            Mocker.SetConstant<ILyricFileService>(Mocker.Resolve<LyricFileService>());
+            Mocker.SetConstant<IExtraFileRepository<OtherExtraFile>>(Mocker.Resolve<OtherExtraFileRepository>());
+            Mocker.SetConstant<IOtherExtraFileService>(Mocker.Resolve<OtherExtraFileService>());
 
             var trackService = (TrackService)Mocker.Resolve<ITrackService>();
             var lyricFileService = (LyricFileService)Mocker.Resolve<ILyricFileService>();
@@ -131,21 +134,21 @@ namespace NzbDrone.Core.Test.MediaFiles
 
             _download = Path.Combine(TempFolder, "downloads", "Album [FLAC]");
             Directory.CreateDirectory(_download);
+            _albumFolder = Path.Combine(_artist.Path, "Album");
 
             // The new file lands in the album folder under its download name
             Mocker.GetMock<IUpgradeMediaFiles>()
                   .Setup(s => s.UpgradeTrackFile(It.IsAny<TrackFile>(), It.IsAny<LocalTrack>(), It.IsAny<bool>()))
                   .Returns<TrackFile, LocalTrack, bool>((f, l, c) =>
                   {
-                      var folder = Path.Combine(_artist.Path, "Album");
-                      Directory.CreateDirectory(folder);
-                      f.Path = Path.Combine(folder, Path.GetFileName(l.Path));
+                      Directory.CreateDirectory(_albumFolder);
+                      f.Path = Path.Combine(_albumFolder, Path.GetFileName(l.Path));
                       File.Copy(l.Path, f.Path);
                       return new TrackFileMoveResult { TrackFile = f };
                   });
         }
 
-        private List<ImportResult> Import(string fileName)
+        private List<ImportResult> Import(string fileName, bool replaceExisting = false, List<ImportDecision<LocalTrack>> others = null, DownloadClientItem item = null)
         {
             var path = Path.Combine(_download, fileName);
             File.WriteAllText(path, "audio");
@@ -161,7 +164,32 @@ namespace NzbDrone.Core.Test.MediaFiles
                 FileTrackInfo = new ParsedTrackInfo()
             });
 
-            return Subject.Import(new List<ImportDecision<LocalTrack>> { decision }, false, new DownloadClientItem { DownloadId = "dl-1", CanMoveFiles = false });
+            // Resolved here, so it gets the services each test sets
+            Mocker.SetConstant<IReplaceTrackFiles>(Mocker.Resolve<TrackFileReplacementService>());
+            var decisions = new List<ImportDecision<LocalTrack>> { decision };
+            decisions.AddRange(others ?? new List<ImportDecision<LocalTrack>>());
+
+            return Subject.Import(decisions, replaceExisting, item ?? new DownloadClientItem { DownloadId = "dl-1", CanMoveFiles = false });
+        }
+
+        // A file of this album that matched no track, such as the image beside the tracks unpackerr split from it
+        private ImportDecision<LocalTrack> Rejected(string fileName)
+        {
+            var path = Path.Combine(_download, fileName);
+            File.WriteAllText(path, "audio");
+
+            var localTrack = new LocalTrack
+            {
+                Artist = _artist,
+                Album = _album,
+                Release = _release,
+                Tracks = new List<Track>(),
+                Path = path,
+                Quality = new QualityModel(Quality.FLAC),
+                FileTrackInfo = new ParsedTrackInfo()
+            };
+
+            return new ImportDecision<LocalTrack>(localTrack, new Rejection("Couldn't find similar track"));
         }
 
         [Test]
@@ -178,6 +206,210 @@ namespace NzbDrone.Core.Test.MediaFiles
                 Lyrics = Db.All<LyricFile>().Select(l => l.TrackFileId).ToArray(),
                 Others = Db.All<OtherExtraFile>().Select(o => o.TrackFileId).ToArray()
             }.Should().BeEquivalentTo(new { Lyrics = new int?[] { trackFile.Id }, Others = new int?[] { trackFile.Id } });
+        }
+
+        private void GivenReleaseFileFromAnEarlierImport(string name)
+        {
+            Directory.CreateDirectory(_albumFolder);
+            File.WriteAllText(Path.Combine(_albumFolder, name), "earlier");
+            Db.Insert(new OtherExtraFile { ArtistId = _artist.Id, AlbumId = _album.Id, TrackFileId = null, RelativePath = Path.Combine("Album", name), Extension = Path.GetExtension(name), Added = System.DateTime.UtcNow, LastUpdated = System.DateTime.UtcNow });
+        }
+
+        [Test]
+        public void should_import_release_files_once_into_the_album_folder_under_their_own_names()
+        {
+            var cue = "FILE \"Album.flac\" WAVE\r\n  TRACK 01 AUDIO\r\n    TITLE \"Caf\u00e9\"\r\n";
+            File.WriteAllText(Path.Combine(_download, "Album.cue"), cue, System.Text.Encoding.Unicode);
+            File.WriteAllText(Path.Combine(_download, "Album.LOG"), "rip log");
+            File.WriteAllText(Path.Combine(_download, "01 - Song.lrc"), "[00:01.00] lyric");
+
+            Import("01 - Song.flac").Should().ContainSingle(r => r.Result == ImportResultType.Imported);
+
+            var trackFile = Db.All<TrackFile>().Single();
+            Db.All<OtherExtraFile>().Select(o => (o.RelativePath, o.TrackFileId, o.AlbumId)).Should().BeEquivalentTo(new[]
+            {
+                (Path.Combine("Album", "Album.cue"), (int?)null, (int?)_album.Id),
+                (Path.Combine("Album", "Album.LOG"), (int?)null, (int?)_album.Id)
+            });
+            File.ReadAllBytes(Path.Combine(_albumFolder, "Album.cue")).Should().Equal(System.Text.Encoding.Unicode.GetPreamble().Concat(System.Text.Encoding.Unicode.GetBytes(cue)));
+            Db.All<LyricFile>().Single().TrackFileId.Should().Be(trackFile.Id);
+        }
+
+        [Test]
+        public void should_not_take_the_lyrics_of_a_track_that_did_not_import_for_a_release_file()
+        {
+            File.WriteAllText(Path.Combine(_download, "02 - Other.lrc"), "[00:01.00] lyric");
+            File.WriteAllText(Path.Combine(_download, "Album.log"), "rip log");
+
+            Import("01 - Song.flac", others: new List<ImportDecision<LocalTrack>> { Rejected("02 - Other.flac") });
+
+            Db.All<OtherExtraFile>().Select(o => Path.GetFileName(o.RelativePath)).Should().Equal("Album.log");
+        }
+
+        [Test]
+        public void should_recycle_the_previous_release_files_on_a_replacing_import()
+        {
+            GivenReleaseFileFromAnEarlierImport("Old.log");
+            File.WriteAllText(Path.Combine(_download, "Album.log"), "rip log");
+
+            Import("01 - Song.flac", true);
+
+            new
+            {
+                Recycled = _recycled,
+                Rows = Db.All<OtherExtraFile>().Select(o => Path.GetFileName(o.RelativePath)).ToList()
+            }.Should().BeEquivalentTo(new { Recycled = new[] { "Old.log" }, Rows = new[] { "Album.log" } });
+        }
+
+        [Test]
+        public void should_keep_the_previous_release_files_on_an_import_that_does_not_replace()
+        {
+            GivenReleaseFileFromAnEarlierImport("Old.log");
+            File.WriteAllText(Path.Combine(_download, "Album.log"), "rip log");
+
+            Import("01 - Song.flac");
+
+            _recycled.Should().BeEmpty();
+            Db.All<OtherExtraFile>().Select(o => Path.GetFileName(o.RelativePath)).Should().BeEquivalentTo("Old.log", "Album.log");
+        }
+
+        [Test]
+        public void should_not_import_a_release_file_over_a_file_already_there()
+        {
+            Directory.CreateDirectory(_albumFolder);
+            File.WriteAllText(Path.Combine(_albumFolder, "Album.log"), "mine");
+            File.WriteAllText(Path.Combine(_download, "Album.log"), "rip log");
+
+            Import("01 - Song.flac", true);
+
+            File.ReadAllText(Path.Combine(_albumFolder, "Album.log")).Should().Be("mine");
+            Db.All<OtherExtraFile>().Should().BeEmpty();
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_not_take_release_files_from_a_folder_holding_another_albums_audio()
+        {
+            File.WriteAllText(Path.Combine(_download, "05 - Another Album Song.flac"), "audio");
+            File.WriteAllText(Path.Combine(_download, "Another Album.cue"), "cue");
+
+            Import("01 - Song.flac");
+
+            Db.All<OtherExtraFile>().Should().BeEmpty();
+        }
+
+        [TestCase("Artist - Album.cue", "Artist - Album.log")]
+        [TestCase("Artist - Album.CUE", "Artist - Album.LOG")]
+        [TestCase("artist - album.cue", "artist - album.log")]
+        public void should_import_the_cue_and_log_of_a_split_image(string cue, string log)
+        {
+            File.WriteAllText(Path.Combine(_download, cue), "FILE \"Artist - Album.flac\" WAVE");
+            File.WriteAllText(Path.Combine(_download, log), "rip log");
+
+            Import("01 - Song.flac", others: new List<ImportDecision<LocalTrack>> { Rejected("Artist - Album.flac") });
+
+            Db.All<OtherExtraFile>().Select(o => Path.GetFileName(o.RelativePath)).Should().BeEquivalentTo(cue, log);
+        }
+
+        [Test]
+        public void should_import_the_cue_and_log_of_a_split_image_when_only_the_tracks_are_imported()
+        {
+            // Unpackerr's manual import after a split sends the tracks alone, so the image is no decision
+            File.WriteAllText(Path.Combine(_download, "Artist - Album.flac"), "audio");
+            File.WriteAllText(Path.Combine(_download, "Artist - Album.cue"), "FILE \"Artist - Album.flac\" WAVE");
+            File.WriteAllText(Path.Combine(_download, "Artist - Album.log"), "rip log");
+
+            Import("01 - Song.flac");
+
+            Db.All<OtherExtraFile>().Select(o => Path.GetFileName(o.RelativePath)).Should().BeEquivalentTo("Artist - Album.cue", "Artist - Album.log");
+        }
+
+        [Test]
+        public void should_take_no_release_files_beside_a_single_file_download_but_still_replace_the_previous_ones()
+        {
+            GivenReleaseFileFromAnEarlierImport("Old.log");
+            File.WriteAllText(Path.Combine(_download, "Someone Else.log"), "another download's log");
+
+            Import("01 - Song.flac", true, item: new DownloadClientItem { DownloadId = "dl-1", CanMoveFiles = false, OutputPath = new OsPath(Path.Combine(_download, "01 - Song.flac")) });
+
+            new { Recycled = _recycled, Rows = Db.All<OtherExtraFile>().Count }.Should().BeEquivalentTo(new { Recycled = new[] { "Old.log" }, Rows = 0 });
+        }
+
+        // Such as a Windows client's path with no remote path mapping, on a manual import from a local folder
+        [Test]
+        [Platform(Exclude = "Win")]
+        public void should_still_publish_the_import_when_the_client_path_is_not_valid_here()
+        {
+            var item = new DownloadClientItem { DownloadId = "dl-1", CanMoveFiles = false, OutputPath = new OsPath(@"C:\Downloads\Album [FLAC]") };
+
+            Import("01 - Song.flac", item: item).Should().ContainSingle(r => r.Result == ImportResultType.Imported);
+
+            Mocker.GetMock<IEventAggregator>().Verify(v => v.PublishEvent(It.IsAny<TrackImportedEvent>()), Times.Once());
+
+            // Ensure logs the path too
+            ExceptionVerification.ExpectedWarns(2);
+        }
+
+        // Such as a client saving into the album's folder, its tracks renamed where they are
+        [Test]
+        public void should_keep_the_albums_release_files_on_a_replacing_import_from_inside_the_artist_folder()
+        {
+            GivenReleaseFileFromAnEarlierImport("Album.log");
+            _download = _albumFolder;
+            Mocker.GetMock<IUpgradeMediaFiles>()
+                  .Setup(s => s.UpgradeTrackFile(It.IsAny<TrackFile>(), It.IsAny<LocalTrack>(), It.IsAny<bool>()))
+                  .Returns<TrackFile, LocalTrack, bool>((f, l, c) =>
+                  {
+                      f.Path = Path.Combine(_albumFolder, "01 - Song.flac");
+                      File.Move(l.Path, f.Path);
+                      return new TrackFileMoveResult { TrackFile = f };
+                  });
+
+            Import("track01.flac", true).Should().ContainSingle(r => r.Result == ImportResultType.Imported);
+
+            new { Recycled = _recycled, OnDisk = File.Exists(Path.Combine(_albumFolder, "Album.log")), Rows = Db.All<OtherExtraFile>().Count }
+                .Should().BeEquivalentTo(new { Recycled = Array.Empty<string>(), OnDisk = true, Rows = 1 });
+        }
+
+        [Test]
+        public void should_recycle_the_previous_release_files_on_a_replacing_import_with_import_extra_files_off()
+        {
+            Mocker.GetMock<IConfigService>().SetupGet(c => c.ImportExtraFiles).Returns(false);
+            GivenReleaseFileFromAnEarlierImport("Old.log");
+            File.WriteAllText(Path.Combine(_download, "Album.log"), "rip log");
+
+            Import("01 - Song.flac", true);
+
+            new { Recycled = _recycled, Rows = Db.All<OtherExtraFile>().Count }.Should().BeEquivalentTo(new { Recycled = new[] { "Old.log" }, Rows = 0 });
+        }
+
+        [Test]
+        public void should_take_a_release_file_back_out_when_its_row_cannot_be_saved()
+        {
+            var failing = new Mock<IOtherExtraFileService>();
+            failing.Setup(s => s.Upsert(It.IsAny<OtherExtraFile>())).Throws(new InvalidOperationException("database is locked"));
+            Mocker.SetConstant(failing.Object);
+            var otherExtraService = new OtherExtraService(Mocker.Resolve<IConfigService>(), Mocker.Resolve<IDiskProvider>(), Mocker.Resolve<IDiskTransferService>(), failing.Object, Mocker.Resolve<IMediaFileAttributeService>(), TestLogger);
+            var managers = new List<IManageExtraFiles> { Mocker.Resolve<LyricService>(), otherExtraService };
+            Mocker.SetConstant<IExtraService>(new ExtraService(Mocker.Resolve<IMediaFileService>(), Mocker.Resolve<IAlbumService>(), Mocker.Resolve<ITrackService>(), Mocker.Resolve<IDiskProvider>(), Mocker.Resolve<IConfigService>(), managers, new List<IRelinkExtraFiles>(), TestLogger));
+            File.WriteAllText(Path.Combine(_download, "Album.log"), "rip log");
+
+            Import("01 - Song.flac");
+
+            new { InLibrary = File.Exists(Path.Combine(_albumFolder, "Album.log")), InDownload = File.Exists(Path.Combine(_download, "Album.log")) }
+                .Should().BeEquivalentTo(new { InLibrary = false, InDownload = true });
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [TestCase("01 - Song.LRC", 1)]
+        [TestCase("01 - Song.backlrc", 0)]
+        public void should_match_a_wanted_extension_regardless_of_case_and_only_after_a_dot(string name, int extras)
+        {
+            File.WriteAllText(Path.Combine(_download, name), "[00:01.00] lyric");
+
+            Import("01 - Song.flac");
+
+            (Db.All<LyricFile>().Count + Db.All<OtherExtraFile>().Count).Should().Be(extras);
         }
 
         // A converter acts only on a file not yet saved, and changes its path

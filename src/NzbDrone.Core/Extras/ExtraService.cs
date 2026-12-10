@@ -4,8 +4,10 @@ using System.IO;
 using System.Linq;
 using NLog;
 using NzbDrone.Common.Disk;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.Extras.Files;
+using NzbDrone.Core.Extras.Others;
 using NzbDrone.Core.MediaCover;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.Events;
@@ -18,6 +20,11 @@ namespace NzbDrone.Core.Extras
     public interface IExtraService
     {
         void ImportTrack(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly);
+
+        // Default bodies, so an implementation built against develop still loads
+        void ImportAlbum(Artist artist, List<string> sourceFolders, List<TrackFile> trackFiles, ISet<string> albumAudio, bool isReadOnly, bool replacePrevious)
+        {
+        }
 
         // Run before the track file is saved, as develop runs ImportTrack: its rows come back without the track file's id
         List<ExtraFile> ImportTrackExtras(LocalTrack localTrack, TrackFile trackFile, bool isReadOnly)
@@ -198,9 +205,7 @@ namespace NzbDrone.Core.Extras
             var sourceFileName = Path.GetFileNameWithoutExtension(sourcePath);
             var files = _diskProvider.GetFiles(sourceFolder, false);
 
-            var wantedExtensions = _configService.ExtraFileExtensions.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
-                                                                     .Select(e => e.Trim(' ', '.'))
-                                                                     .ToList();
+            var wantedExtensions = WantedExtensions();
 
             var matchingFilenames = files.Where(f => Path.GetFileNameWithoutExtension(f).StartsWith(sourceFileName, StringComparison.InvariantCultureIgnoreCase)).ToList();
             var filteredFilenames = new List<string>();
@@ -224,9 +229,7 @@ namespace NzbDrone.Core.Extras
 
             foreach (var matchingFilename in filteredFilenames)
             {
-                var matchingExtension = wantedExtensions.FirstOrDefault(e => matchingFilename.EndsWith(e));
-
-                if (matchingExtension == null)
+                if (!IsWanted(matchingFilename, wantedExtensions))
                 {
                     continue;
                 }
@@ -252,6 +255,63 @@ namespace NzbDrone.Core.Extras
             }
 
             return imported;
+        }
+
+        // A release's own files, such as its .cue or rip log, go once into the album's folder; albumAudio holds every file this album's decisions came from
+        public void ImportAlbum(Artist artist, List<string> sourceFolders, List<TrackFile> trackFiles, ISet<string> albumAudio, bool isReadOnly, bool replacePrevious)
+        {
+            var releaseFiles = new List<string>();
+
+            if (_configService.ImportExtraFiles)
+            {
+                var wantedExtensions = WantedExtensions();
+
+                releaseFiles = sourceFolders.SelectMany(folder => ReleaseFiles(folder, albumAudio, wantedExtensions)).ToList();
+            }
+
+            // Even with Import Extra Files off, as a replaced track's own extras go whatever the setting. Not from inside the artist's
+            // folder, as a client saving into the album's folder: the album's release files there are this release's own
+            var recyclePrevious = replacePrevious && !albumAudio.Any(artist.Path.IsParentPath);
+
+            _extraFileManagers.OfType<OtherExtraService>().SingleOrDefault()?.ImportReleaseFiles(artist, trackFiles, releaseFiles, isReadOnly, recyclePrevious);
+        }
+
+        // Only from a folder holding no other album's audio, and every audio file counts, so a track that didn't import keeps its lyrics out
+        private IEnumerable<string> ReleaseFiles(string folder, ISet<string> albumAudio, List<string> wantedExtensions)
+        {
+            var files = _diskProvider.GetFiles(folder, false).ToList();
+            var audio = files.Where(f => MediaFileExtensions.Extensions.Contains(Path.GetExtension(f))).ToList();
+
+            // An image with its cue sheet beside it, whatever the case, isn't a track, so its "Album.cue" and "Album.log" are the release's
+            var cueSheets = files.Where(f => Path.GetExtension(f).Equals(".cue", StringComparison.OrdinalIgnoreCase))
+                                 .Select(Path.GetFileNameWithoutExtension)
+                                 .ToHashSet(StringComparer.InvariantCultureIgnoreCase);
+            var tracks = audio.Where(f => !cueSheets.Contains(Path.GetFileNameWithoutExtension(f))).ToList();
+
+            // Nor is it another album's audio: unpackerr's import after a split sends the tracks without it
+            if (!tracks.All(albumAudio.Contains))
+            {
+                _logger.Debug("Not importing release files from {0}: it holds audio of other albums", folder);
+                return Enumerable.Empty<string>();
+            }
+
+            var trackNames = tracks.Select(Path.GetFileNameWithoutExtension).ToList();
+
+            return files.Where(f => IsWanted(f, wantedExtensions) &&
+                                    !trackNames.Any(n => Path.GetFileNameWithoutExtension(f).StartsWith(n, StringComparison.InvariantCultureIgnoreCase)));
+        }
+
+        private List<string> WantedExtensions()
+        {
+            return _configService.ExtraFileExtensions.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries)
+                                                     .Select(e => e.Trim(' ', '.'))
+                                                     .ToList();
+        }
+
+        // ".LOG" matches "log", and "log" doesn't match "backlog"
+        private static bool IsWanted(string path, List<string> wantedExtensions)
+        {
+            return wantedExtensions.Any(e => path.EndsWith("." + e, StringComparison.OrdinalIgnoreCase));
         }
 
         public void Handle(MediaCoversUpdatedEvent message)

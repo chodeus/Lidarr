@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Lidarr.Api.V1.CustomFormats;
 using Lidarr.Http.REST;
+using NzbDrone.Common.Extensions;
 using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.DecisionEngine.Specifications;
 using NzbDrone.Core.MediaFiles;
@@ -16,6 +17,9 @@ namespace Lidarr.Api.V1.TrackFiles
         public int ArtistId { get; set; }
         public int AlbumId { get; set; }
         public string Path { get; set; }
+
+        // Relative to the artist's folder, as Sonarr's and Radarr's file resources give it; null when the file is outside it
+        public string RelativePath { get; set; }
         public long Size { get; set; }
         public DateTime DateAdded { get; set; }
         public string SceneName { get; set; }
@@ -44,6 +48,20 @@ namespace Lidarr.Api.V1.TrackFiles
             qualityWeight += quality.Revision.Real * 10;
             qualityWeight += quality.Revision.Version;
             return qualityWeight;
+        }
+
+        // GetRelativePath cuts at the parent's raw length, so both are normalized first: a doubled separator or a "." would shift the cut
+        private static string RelativePath(NzbDrone.Core.Music.Artist artist, string path)
+        {
+            if (artist?.Path == null || path == null)
+            {
+                return null;
+            }
+
+            var artistPath = global::System.IO.Path.GetFullPath(artist.Path);
+            var filePath = global::System.IO.Path.GetFullPath(path);
+
+            return artistPath.IsParentPath(filePath) ? artistPath.GetRelativePath(filePath) : null;
         }
 
         public static TrackFileResource ToResource(this TrackFile model)
@@ -86,6 +104,7 @@ namespace Lidarr.Api.V1.TrackFiles
                 ArtistId = artist.Id,
                 AlbumId = model.AlbumId,
                 Path = model.Path,
+                RelativePath = RelativePath(artist, model.Path),
                 Size = model.Size,
                 DateAdded = model.DateAdded,
                 SceneName = model.SceneName,

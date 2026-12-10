@@ -18,6 +18,7 @@ namespace NzbDrone.Core.MediaFiles
     {
         void DeleteTrackFile(Artist artist, TrackFile trackFile);
         void DeleteTrackFile(TrackFile trackFile, string subfolder = "");
+        void DeleteEmptyFolders(string artistPath);
     }
 
     public class MediaFileDeletionService : IDeleteMediaFiles,
@@ -180,7 +181,30 @@ namespace NzbDrone.Core.MediaFiles
             DeleteEmptyParentFolders(message.TrackFile.Path.GetParentPath(), message.TrackFile.Artist.Value.Path);
         }
 
-        // Only the deleted files' own folders, up to the artist folder
+        public void DeleteEmptyFolders(string artistPath)
+        {
+            // An artist whose albums never had files may have no folder on disk
+            if (!_diskProvider.FolderExists(artistPath))
+            {
+                return;
+            }
+
+            try
+            {
+                _diskProvider.RemoveEmptySubfolders(artistPath);
+
+                if (_diskProvider.FolderEmpty(artistPath))
+                {
+                    _diskProvider.DeleteFolder(artistPath, false);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn(ex, "Unable to delete empty folders in {0}", artistPath);
+            }
+        }
+
+        // Only the deleted files' own folders: other empty folders of the artist wait for the next disk scan
         private void DeleteEmptyParentFolders(string folder, string artistPath)
         {
             try

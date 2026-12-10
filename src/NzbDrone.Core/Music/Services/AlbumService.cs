@@ -267,9 +267,12 @@ namespace NzbDrone.Core.Music
                 return new List<Album> { topResult.Album };
             }
 
-            return sortedAlbums
+            var reliableAlbums = sortedAlbums
                 .Where(x => x.TitleScore >= AlbumYearMatchingOptions.TitleFuzzThreshold)
-                .TakeWhile((x, i) => i == 0 || sortedAlbums[i - 1].MatchProb - x.MatchProb < AlbumYearMatchingOptions.TitleFuzzGap)
+                .ToList();
+
+            return reliableAlbums
+                .TakeWhile((x, i) => i == 0 || reliableAlbums[i - 1].MatchProb - x.MatchProb < AlbumYearMatchingOptions.TitleFuzzGap)
                 .Select(x => x.Album)
                 .ToList();
         }

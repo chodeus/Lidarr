@@ -1,9 +1,12 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using FluentAssertions;
 using Moq;
 using NUnit.Framework;
+using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Download;
+using NzbDrone.Core.Download.Aggregation;
 using NzbDrone.Core.Download.History;
 using NzbDrone.Core.Download.TrackedDownloads;
 using NzbDrone.Core.History;
@@ -419,6 +422,274 @@ namespace NzbDrone.Core.Test.Download.TrackedDownloads
             var trackedDownloads = Subject.GetTrackedDownloads();
             trackedDownloads.Should().HaveCount(1);
             trackedDownloads.First().RemoteAlbum.Should().BeNull();
+        }
+
+        private RemoteAlbum GivenGrabHistoryMapping()
+        {
+            GivenGrabHistory(true);
+
+            var remoteAlbum = new RemoteAlbum
+            {
+                Artist = new Artist { Id = 5, ForeignArtistId = "artist-5" },
+                Albums = new List<Album> { new Album { Id = 4 } }
+            };
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<int>(), It.IsAny<IEnumerable<int>>()))
+                  .Returns(remoteAlbum);
+
+            return remoteAlbum;
+        }
+
+        private void GivenIncompleteImport(string statusMessages)
+        {
+            Mocker.GetMock<IDownloadHistoryService>()
+                  .Setup(s => s.GetLatestDownloadHistoryItem("35238"))
+                  .Returns(new DownloadHistory
+                  {
+                      EventType = DownloadHistoryEventType.DownloadImportIncomplete,
+                      Data = new Dictionary<string, string> { { "statusMessages", statusMessages } }
+                  });
+        }
+
+        [Test]
+        public void should_show_the_messages_of_an_incomplete_import()
+        {
+            GivenGrabHistoryMapping();
+            GivenIncompleteImport("[{\"title\":\"Track Title\",\"messages\":[\"Not imported\"]}]");
+
+            var trackedDownload = GivenTrackedTorrent();
+
+            trackedDownload.State.Should().Be(TrackedDownloadState.ImportFailed);
+            trackedDownload.StatusMessages.Should().ContainSingle(m => m.Title == "Track Title" && m.Messages.Contains("Not imported"));
+        }
+
+        [TestCase("not json")]
+        [TestCase("null")]
+        public void should_still_track_a_download_whose_incomplete_import_messages_cannot_be_read(string statusMessages)
+        {
+            GivenGrabHistoryMapping();
+            GivenIncompleteImport(statusMessages);
+
+            var trackedDownload = GivenTrackedTorrent();
+
+            trackedDownload.State.Should().Be(TrackedDownloadState.ImportFailed);
+            trackedDownload.RemoteAlbum.Artist.Id.Should().Be(5);
+        }
+
+        [Test]
+        public void should_keep_the_grab_history_mapping_when_a_tracked_download_is_remapped()
+        {
+            var remoteAlbum = GivenGrabHistoryMapping();
+
+            GivenTrackedTorrent().RemoteAlbum.Artist.Id.Should().Be(5);
+
+            Subject.Handle(new ArtistAddedEvent(remoteAlbum.Artist));
+
+            var remapped = Subject.GetTrackedDownloads().Single().RemoteAlbum;
+
+            remapped.Artist.Id.Should().Be(5);
+            remapped.Albums.Should().ContainSingle(a => a.Id == 4);
+        }
+
+        [Test]
+        public void should_keep_the_previous_mapping_when_the_title_lookup_fails_during_a_remap()
+        {
+            var remoteAlbum = new RemoteAlbum
+            {
+                Artist = new Artist { Id = 5, ForeignArtistId = "artist-5" },
+                Albums = new List<Album> { new Album { Id = 4 } }
+            };
+
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.FindByDownloadId("35238"))
+                  .Returns(new List<EntityHistory>());
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<SearchCriteriaBase>()))
+                  .Returns(remoteAlbum);
+
+            GivenTrackedTorrent("Audio Artist - Audio Album [2018 - FLAC]");
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<SearchCriteriaBase>()))
+                  .Throws(new InvalidOperationException("Database is locked"));
+
+            Subject.Handle(new ArtistAddedEvent(remoteAlbum.Artist));
+
+            Subject.GetTrackedDownloads().Single().RemoteAlbum.Should().BeSameAs(remoteAlbum);
+        }
+
+        [Test]
+        public void should_keep_the_previous_mapping_when_the_grab_history_read_fails_during_a_remap()
+        {
+            var remoteAlbum = GivenGrabHistoryMapping();
+
+            GivenTrackedTorrent();
+
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.FindByDownloadId("35238"))
+                  .Throws(new InvalidOperationException("Database is locked"));
+
+            Subject.Handle(new ArtistAddedEvent(remoteAlbum.Artist));
+
+            Subject.GetTrackedDownloads().Single().RemoteAlbum.Should().BeSameAs(remoteAlbum);
+        }
+
+        [Test]
+        public void should_map_a_new_download_whose_download_history_cannot_be_read()
+        {
+            var remoteAlbum = GivenGrabHistoryMapping();
+
+            Mocker.GetMock<IDownloadHistoryService>()
+                  .Setup(s => s.GetLatestDownloadHistoryItem("35238"))
+                  .Throws(new InvalidOperationException("Database is locked"));
+
+            var trackedDownload = GivenTrackedTorrent();
+
+            trackedDownload.RemoteAlbum.Should().BeSameAs(remoteAlbum);
+            trackedDownload.State.Should().Be(TrackedDownloadState.Downloading);
+            Subject.GetTrackedDownloads().Should().ContainSingle();
+        }
+
+        [Test]
+        public void should_not_point_at_a_deleted_artist_when_its_grab_history_remains()
+        {
+            var remoteAlbum = GivenGrabHistoryMapping();
+
+            GivenTrackedTorrent();
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<int>(), It.IsAny<IEnumerable<int>>()))
+                  .Throws(new ModelNotFoundException(typeof(Artist), 5));
+
+            Subject.Handle(new ArtistsDeletedEvent(new List<Artist> { remoteAlbum.Artist }, true, true));
+
+            Subject.GetTrackedDownloads().Single().RemoteAlbum.Should().BeNull();
+        }
+
+        [Test]
+        public void should_unmap_a_download_whose_title_does_not_parse_once_its_grab_history_is_gone()
+        {
+            var remoteAlbum = GivenGrabHistoryMapping();
+
+            Parser.Parser.ParseAlbumTitle("The torrent release folder").Should().BeNull();
+
+            GivenTrackedTorrent();
+
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.FindByDownloadId("35238"))
+                  .Returns(new List<EntityHistory>());
+
+            Subject.Handle(new ArtistsDeletedEvent(new List<Artist> { remoteAlbum.Artist }, true, true));
+
+            Subject.GetTrackedDownloads().Single().RemoteAlbum.Should().BeNull();
+        }
+
+        [Test]
+        public void should_not_show_a_partial_mapping_while_a_remap_runs()
+        {
+            var remoteAlbum = GivenGrabHistoryMapping();
+            GivenTrackedTorrent();
+
+            RemoteAlbum seen = null;
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<int>(), It.IsAny<IEnumerable<int>>()))
+                  .Callback(() => seen = Subject.Find("35238").RemoteAlbum)
+                  .Returns(new RemoteAlbum { Artist = remoteAlbum.Artist, Albums = remoteAlbum.Albums });
+
+            Subject.Handle(new ArtistAddedEvent(remoteAlbum.Artist));
+
+            seen.Should().BeSameAs(remoteAlbum);
+        }
+
+        [Test]
+        public void should_keep_the_previous_mapping_and_messages_when_a_remap_fails_after_mapping()
+        {
+            var remoteAlbum = GivenGrabHistoryMapping();
+            GivenIncompleteImport("[{\"title\":\"Track Title\",\"messages\":[\"Not imported\"]}]");
+
+            var trackedDownload = GivenTrackedTorrent();
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<int>(), It.IsAny<IEnumerable<int>>()))
+                  .Returns(new RemoteAlbum { Artist = remoteAlbum.Artist, Albums = new List<Album>() });
+            Mocker.GetMock<IRemoteAlbumAggregationService>()
+                  .Setup(s => s.Augment(It.IsAny<RemoteAlbum>()))
+                  .Throws(new InvalidOperationException("Database is locked"));
+
+            Subject.Handle(new ArtistAddedEvent(remoteAlbum.Artist));
+
+            trackedDownload.RemoteAlbum.Should().BeSameAs(remoteAlbum);
+            trackedDownload.Indexer.Should().Be("Test Indexer");
+            trackedDownload.StatusMessages.Should().ContainSingle(m => m.Title == "Track Title");
+        }
+
+        [Test]
+        public void should_track_a_new_download_with_a_warning_when_its_mapping_fails()
+        {
+            var remoteAlbum = GivenGrabHistoryMapping();
+
+            Mocker.GetMock<IRemoteAlbumAggregationService>()
+                  .Setup(s => s.Augment(It.IsAny<RemoteAlbum>()))
+                  .Throws(new InvalidOperationException("Database is locked"));
+
+            var trackedDownload = GivenTrackedTorrent();
+
+            trackedDownload.RemoteAlbum.Should().BeSameAs(remoteAlbum);
+            trackedDownload.Status.Should().Be(TrackedDownloadStatus.Warning);
+            trackedDownload.StatusMessages.Should().ContainSingle(m => m.Messages.Contains("Unable to parse albums from title"));
+
+            var remapped = new RemoteAlbum { Artist = remoteAlbum.Artist, Albums = remoteAlbum.Albums };
+            trackedDownload.State = TrackedDownloadState.ImportPending;
+
+            Mocker.GetMock<IRemoteAlbumAggregationService>()
+                  .Setup(s => s.Augment(It.IsAny<RemoteAlbum>()))
+                  .Returns<RemoteAlbum>(r => r);
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<int>(), It.IsAny<IEnumerable<int>>()))
+                  .Returns(remapped);
+
+            GivenTrackedTorrent();
+
+            trackedDownload.RemoteAlbum.Should().BeSameAs(remapped);
+        }
+
+        [Test]
+        public void should_retry_a_failed_remap_on_the_next_refresh_until_it_succeeds()
+        {
+            var remoteAlbum = GivenGrabHistoryMapping();
+            var trackedDownload = GivenTrackedTorrent();
+            trackedDownload.State = TrackedDownloadState.ImportPending;
+
+            var history = Mocker.Resolve<IHistoryService>().FindByDownloadId("35238");
+            var remapped = new RemoteAlbum { Artist = remoteAlbum.Artist, Albums = remoteAlbum.Albums };
+
+            Mocker.GetMock<IHistoryService>()
+                  .SetupSequence(s => s.FindByDownloadId("35238"))
+                  .Throws(new InvalidOperationException("Database is locked"))
+                  .Returns(history)
+                  .Returns(history);
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<int>(), It.IsAny<IEnumerable<int>>()))
+                  .Returns(remapped);
+
+            Subject.Handle(new ArtistAddedEvent(remoteAlbum.Artist));
+
+            trackedDownload.RemoteAlbum.Should().BeSameAs(remoteAlbum);
+
+            GivenTrackedTorrent();
+
+            trackedDownload.RemoteAlbum.Should().BeSameAs(remapped);
+
+            Mocker.GetMock<IParsingService>()
+                  .Setup(s => s.Map(It.IsAny<ParsedAlbumInfo>(), It.IsAny<int>(), It.IsAny<IEnumerable<int>>()))
+                  .Returns(new RemoteAlbum());
+
+            GivenTrackedTorrent();
+
+            trackedDownload.RemoteAlbum.Should().BeSameAs(remapped);
         }
     }
 }

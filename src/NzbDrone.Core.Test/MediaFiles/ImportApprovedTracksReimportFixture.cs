@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using FizzWare.NBuilder;
 using FluentAssertions;
+using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.Download;
 using NzbDrone.Core.History;
@@ -234,6 +235,35 @@ namespace NzbDrone.Core.Test.MediaFiles
 
             ReimportedFile(saved, indexerFlags: IndexerFlags.Freeleech, downloadClientItem: new DownloadClientItem { DownloadId = "dl-1" })
                 .IndexerFlags.Should().Be(IndexerFlags.Freeleech);
+        }
+
+        [TestCase(IndexerFlags.Halfleech)]
+        [TestCase((IndexerFlags)0)]
+        public void should_save_the_flags_a_downloaded_track_carries_not_the_grabs(IndexerFlags flags)
+        {
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.Find("dl-1", EntityHistoryEventType.Grabbed))
+                  .Returns(new List<EntityHistory> { new EntityHistory { EventType = EntityHistoryEventType.Grabbed, Date = DateTime.UtcNow, Data = new Dictionary<string, string> { { "indexerFlags", "Freeleech" } } } });
+            Mocker.GetMock<IUpgradeMediaFiles>()
+                  .Setup(s => s.UpgradeTrackFile(It.IsAny<TrackFile>(), It.IsAny<LocalTrack>(), It.IsAny<bool>()))
+                  .Returns(new TrackFileMoveResult());
+
+            var localTrack = new LocalTrack
+            {
+                Artist = _artist,
+                Album = _album,
+                Release = _release,
+                Tracks = Builder<Track>.CreateListOfSize(1).Build().ToList(),
+                Path = @"C:\Test\Downloads\Album\01 - Track.flac".AsOsAgnostic(),
+                Quality = new QualityModel(Quality.FLAC),
+                FileTrackInfo = new ParsedTrackInfo(),
+                IndexerFlags = flags
+            };
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { new ImportDecision<LocalTrack>(localTrack) }, false, new DownloadClientItem { DownloadId = "dl-1" })
+                   .Should().ContainSingle().Which.Result.Should().Be(ImportResultType.Imported);
+
+            AllStoredModels.Should().ContainSingle().Which.IndexerFlags.Should().Be(flags);
         }
     }
 }

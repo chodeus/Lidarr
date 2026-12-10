@@ -23,8 +23,8 @@
 - **Releases imported into a different album** — branch [`fix/release-imported-to-different-album`](https://github.com/chodeus/Lidarr/tree/fix/release-imported-to-different-album), not submitted
   - A release isn't grabbed again for an album when its last grab for that album, within 14 days, was imported only into other albums, such as an album grabbed for the single of the same name. Stops the same wrong release being grabbed every day.
 - **Album artist credits** — branch [`feat/album-artist-credits`](https://github.com/chodeus/Lidarr/tree/feat/album-artist-credits), not submitted
-  - A scheduled task reads each album's full artist credit from MusicBrainz, which Lidarr's metadata leaves out, so versions of a single that differ only by guest can be told apart.
-  - `{Album Guests}` naming token, such as `{Album Title}{ (Album Guests)}`, and a Media Management option to write the full credit to the artist tags. Migration 902.
+  - A scheduled task reads each album's full artist credit and each track's own credit from MusicBrainz, in one lookup of the monitored release, which Lidarr's metadata leaves out, so versions of a single that differ only by guest can be told apart.
+  - `{Album Guests}` naming token, such as `{Album Title}{ (Album Guests)}`, and a Media Management option to write each track's own credit, such as "Artist feat. Guest", to its artist tag; the album artist tag keeps the album's artist, so players group the album under it. Migrations 902 and 917.
 - **Removing unmatched queue items** — branch [`fix/ignore-unmatched-download`](https://github.com/chodeus/Lidarr/tree/fix/ignore-unmatched-download), not submitted
   - Removing a queue item that never matched an artist (such as "found multiple artists") without blocklisting logs a warning again, instead of failing with an HTTP 500.
 - **Fail downloads with unsafe files** — branch [`feat/fail-downloads`](https://github.com/chodeus/Lidarr/tree/feat/fail-downloads), not submitted

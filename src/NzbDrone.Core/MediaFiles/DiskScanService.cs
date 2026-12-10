@@ -44,6 +44,7 @@ namespace NzbDrone.Core.MediaFiles
         private readonly IImportApprovedTracks _importApprovedTracks;
         private readonly IArtistService _artistService;
         private readonly IMediaFileTableCleanupService _mediaFileTableCleanupService;
+        private readonly IDeleteMediaFiles _mediaFileDeletionService;
         private readonly IRootFolderService _rootFolderService;
         private readonly IEventAggregator _eventAggregator;
         private readonly Logger _logger;
@@ -56,6 +57,7 @@ namespace NzbDrone.Core.MediaFiles
                                IArtistService artistService,
                                IRootFolderService rootFolderService,
                                IMediaFileTableCleanupService mediaFileTableCleanupService,
+                               IDeleteMediaFiles mediaFileDeletionService,
                                IEventAggregator eventAggregator,
                                Logger logger)
         {
@@ -66,6 +68,7 @@ namespace NzbDrone.Core.MediaFiles
             _importApprovedTracks = importApprovedTracks;
             _artistService = artistService;
             _mediaFileTableCleanupService = mediaFileTableCleanupService;
+            _mediaFileDeletionService = mediaFileDeletionService;
             _rootFolderService = rootFolderService;
             _eventAggregator = eventAggregator;
             _logger = logger;
@@ -238,6 +241,8 @@ namespace NzbDrone.Core.MediaFiles
 
             _mediaFileService.Update(updatedFiles);
 
+            DeleteEmptyFolders(folders);
+
             _logger.Debug($"Updated info for {updatedFiles.Count} known files");
 
             foreach (var artist in artists)
@@ -253,6 +258,22 @@ namespace NzbDrone.Core.MediaFiles
         {
             _logger.Debug($"Cleaning up media files in DB [{folder}]");
             _mediaFileTableCleanupService.Clean(folder, mediaFileList);
+        }
+
+        private void DeleteEmptyFolders(List<string> folders)
+        {
+            if (!_configService.DeleteEmptyFolders)
+            {
+                return;
+            }
+
+            var artistPaths = _artistService.AllArtistPaths().Values
+                .Where(path => folders.Any(folder => folder.PathEquals(path) || folder.IsParentPath(path)));
+
+            foreach (var artistPath in artistPaths)
+            {
+                _mediaFileDeletionService.DeleteEmptyFolders(artistPath);
+            }
         }
 
         private void CompletedScanning(Artist artist)

@@ -541,18 +541,24 @@ namespace NzbDrone.Common.Disk
             // Depth first search for empty subdirectories
             foreach (var subdir in Directory.EnumerateDirectories(path))
             {
-                RemoveEmptySubfolders(subdir);
-
-                if (Directory.EnumerateFileSystemEntries(subdir).Empty())
+                try
                 {
-                    try
+                    // A linked folder lives elsewhere: neither walk into it nor remove it
+                    if (File.GetAttributes(subdir).HasFlag(FileAttributes.ReparsePoint))
+                    {
+                        continue;
+                    }
+
+                    RemoveEmptySubfolders(subdir);
+
+                    if (Directory.EnumerateFileSystemEntries(subdir).Empty())
                     {
                         Directory.Delete(subdir, false);
                     }
-                    catch (Exception ex)
-                    {
-                        Logger.Warn(ex, "Failed to remove empty directory {0}", subdir);
-                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn(ex, "Failed to remove empty folders in {0}", subdir);
                 }
             }
         }

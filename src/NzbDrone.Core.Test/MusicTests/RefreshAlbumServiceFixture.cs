@@ -2,14 +2,20 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FizzWare.NBuilder;
+using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.History;
+using NzbDrone.Core.MediaCover;
 using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.Messaging.Commands;
+using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.MetadataSource;
 using NzbDrone.Core.Music;
+using NzbDrone.Core.Music.Events;
+using NzbDrone.Core.RootFolders;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Test.Common;
 
@@ -42,6 +48,8 @@ namespace NzbDrone.Core.Test.MusicTests
                 .With(s => s.Id = 1234)
                 .With(s => s.ForeignAlbumId = "1")
                 .With(s => s.AlbumReleases = _releases)
+                .With(s => s.MetadataMissingSince = null)
+                .With(s => s.LastInfoSync = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc))
                 .Build();
 
             _albums = new List<Album> { album1 };
@@ -175,6 +183,215 @@ namespace NzbDrone.Core.Test.MusicTests
                         Times.Once());
 
             ExceptionVerification.ExpectedWarns(1);
+        }
+
+        private Album GivenSomethingToKeep(bool addedByHand)
+        {
+            var album = _albums.First();
+
+            if (addedByHand)
+            {
+                album.AddOptions = new AddAlbumOptions { AddType = AlbumAddType.Manual };
+            }
+            else
+            {
+                Mocker.GetMock<IMediaFileService>()
+                    .Setup(x => x.GetFilesByAlbum(album.Id))
+                    .Returns(new List<TrackFile> { new TrackFile() });
+            }
+
+            return album;
+        }
+
+        private void GivenNoValidReleases(Album album)
+        {
+            var withoutReleases = album.JsonClone();
+            withoutReleases.AlbumReleases = new List<AlbumRelease>();
+            GivenNewAlbumInfo(withoutReleases);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void should_keep_and_mark_album_the_source_does_not_have(bool addedByHand)
+        {
+            var album = GivenSomethingToKeep(addedByHand);
+
+            Subject.RefreshAlbumInfo(album, null, false);
+
+            VerifyKeptAndMarked(album);
+            ExceptionVerification.ExpectedErrors(1);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void should_keep_and_mark_album_with_no_valid_releases(bool addedByHand)
+        {
+            var album = GivenSomethingToKeep(addedByHand);
+            GivenNoValidReleases(album);
+
+            Subject.RefreshAlbumInfo(album, null, false);
+
+            VerifyKeptAndMarked(album);
+            ExceptionVerification.ExpectedErrors(1);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void should_keep_and_mark_unlisted_album_the_source_does_not_have(bool addedByHand)
+        {
+            var album = GivenSomethingToKeep(addedByHand);
+
+            Subject.RefreshAlbumInfo(album, new List<Album>(), false);
+
+            VerifyKeptAndMarked(album);
+            ExceptionVerification.ExpectedErrors(1);
+        }
+
+        private void VerifyDeletedNotMarked(Album album)
+        {
+            Mocker.GetMock<IAlbumService>()
+                .Verify(x => x.DeleteAlbum(album.Id, true, false), Times.Once());
+            Mocker.GetMock<IAlbumService>()
+                .Verify(x => x.UpdateMetadataMissingSince(It.IsAny<List<Album>>()), Times.Never());
+        }
+
+        [Test]
+        public void should_delete_a_synced_album_without_files_the_source_does_not_have()
+        {
+            var album = _albums.First();
+
+            Subject.RefreshAlbumInfo(album, null, false);
+
+            VerifyDeletedNotMarked(album);
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_delete_a_synced_album_without_files_and_no_valid_releases()
+        {
+            var album = _albums.First();
+            GivenNoValidReleases(album);
+
+            Subject.RefreshAlbumInfo(album, null, false);
+
+            VerifyDeletedNotMarked(album);
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_delete_an_unlisted_album_without_files_without_asking_the_source()
+        {
+            var album = _albums.First();
+
+            Subject.RefreshAlbumInfo(album, new List<Album>(), false);
+
+            VerifyDeletedNotMarked(album);
+            Mocker.GetMock<IProvideAlbumInfo>()
+                .Verify(x => x.GetAlbumInfo(It.IsAny<string>()), Times.Never());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void should_delete_an_album_already_marked_once_it_has_nothing_to_keep(bool unlisted)
+        {
+            var album = _albums.First();
+            album.MetadataMissingSince = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            Subject.RefreshAlbumInfo(album, unlisted ? new List<Album>() : null, false);
+
+            VerifyDeletedNotMarked(album);
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_keep_the_first_missing_date()
+        {
+            var album = GivenSomethingToKeep(false);
+            var firstMissing = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            album.MetadataMissingSince = firstMissing;
+
+            Subject.RefreshAlbumInfo(album, null, false);
+
+            album.MetadataMissingSince.Should().Be(firstMissing);
+            Mocker.GetMock<IAlbumService>()
+                .Verify(x => x.UpdateMetadataMissingSince(It.IsAny<List<Album>>()), Times.Never());
+
+            ExceptionVerification.ExpectedErrors(1);
+        }
+
+        [Test]
+        public void should_clear_the_missing_date_when_the_source_has_the_album_again()
+        {
+            var album = _albums.First();
+            album.MetadataMissingSince = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            var newAlbumInfo = album.JsonClone();
+            newAlbumInfo.ArtistMetadata = album.ArtistMetadata.Value.JsonClone();
+            newAlbumInfo.AlbumReleases = _releases;
+            GivenNewAlbumInfo(newAlbumInfo);
+
+            Subject.RefreshAlbumInfo(_albums, null, false, false, null);
+
+            Mocker.GetMock<IAlbumService>()
+                .Verify(v => v.UpdateMany(It.Is<List<Album>>(s => s.First().MetadataMissingSince == null)));
+            Mocker.GetMock<IEventAggregator>()
+                .Verify(v => v.PublishEvent(It.IsAny<AlbumUpdatedEvent>()), Times.Once());
+        }
+
+        [Test]
+        public void should_publish_an_update_when_only_the_missing_date_clears()
+        {
+            var album = _albums.First();
+            album.MetadataMissingSince = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+            var sameAlbum = new Album();
+            sameAlbum.UseMetadataFrom(album);
+            sameAlbum.UseDbFieldsFrom(album);
+            sameAlbum.ArtistMetadata = album.ArtistMetadata;
+            sameAlbum.AlbumReleases = _releases;
+            sameAlbum.Should().Be(album, "only the missing date may change this refresh");
+            GivenNewAlbumInfo(sameAlbum);
+
+            Mocker.GetMock<IArtistMetadataService>()
+                .Setup(s => s.UpsertMany(It.IsAny<List<ArtistMetadata>>()))
+                .Returns(false);
+
+            Subject.RefreshAlbumInfo(album, null, false);
+
+            album.MetadataMissingSince.Should().BeNull();
+            Mocker.GetMock<IEventAggregator>()
+                .Verify(v => v.PublishEvent(It.IsAny<AlbumUpdatedEvent>()), Times.Once());
+        }
+
+        [Test]
+        public void should_publish_an_update_when_marking_an_album_missing()
+        {
+            Subject.RefreshAlbumInfo(GivenSomethingToKeep(false), null, false);
+
+            Mocker.GetMock<IEventAggregator>()
+                .Verify(v => v.PublishEvent(It.IsAny<AlbumUpdatedEvent>()), Times.Once());
+
+            ExceptionVerification.ExpectedErrors(1);
+        }
+
+        [Test]
+        public void should_keep_the_constructor_that_plugins_call()
+        {
+            typeof(RefreshAlbumService).GetConstructor(new[]
+            {
+                typeof(IAlbumService), typeof(IArtistService), typeof(IRootFolderService), typeof(IAddArtistService), typeof(IArtistMetadataService),
+                typeof(IReleaseService), typeof(IProvideAlbumInfo), typeof(IRefreshAlbumReleaseService), typeof(IMediaFileService), typeof(IHistoryService),
+                typeof(IEventAggregator), typeof(IManageCommandQueue), typeof(ICheckIfAlbumShouldBeRefreshed), typeof(IMapCoversToLocal), typeof(NLog.Logger)
+            }).Should().NotBeNull();
+        }
+
+        private void VerifyKeptAndMarked(Album album)
+        {
+            Mocker.GetMock<IAlbumService>()
+                .Verify(x => x.DeleteAlbum(It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>()), Times.Never());
+            Mocker.GetMock<IAlbumService>()
+                .Verify(x => x.UpdateMetadataMissingSince(It.Is<List<Album>>(l => l.Single().Id == album.Id && l.Single().MetadataMissingSince.HasValue)), Times.Once());
         }
 
         [Test]

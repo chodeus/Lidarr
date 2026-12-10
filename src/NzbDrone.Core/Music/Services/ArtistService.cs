@@ -135,6 +135,14 @@ namespace NzbDrone.Core.Music
         {
             var artists = GetAllArtists();
 
+            var nameOrAliasMatch = ArtistAliasMatcher.FindByNameOrAlias(artists, title);
+
+            if (nameOrAliasMatch != null)
+            {
+                _logger.Debug("Matched {0} to {1} by name or alias", title, nameOrAliasMatch);
+                return nameOrAliasMatch;
+            }
+
             foreach (var func in ArtistScoringFunctions(title, title.CleanArtistName()))
             {
                 var results = FindByStringInexact(artists, func.Item1, func.Item2);

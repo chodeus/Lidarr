@@ -56,6 +56,10 @@ namespace NzbDrone.Core.Test.ImportListTests
                   .Setup(v => v.AutomaticAddEnabled(It.IsAny<bool>()))
                   .Returns(_importLists);
 
+            Mocker.GetMock<IImportListFactory>()
+                  .Setup(v => v.All())
+                  .Returns(() => _importLists.Select(l => (ImportListDefinition)l.Definition).ToList());
+
             Mocker.GetMock<IFetchAndParseImportList>()
                   .Setup(v => v.Fetch())
                   .Returns(new List<ImportListItemInfo>());
@@ -77,8 +81,8 @@ namespace NzbDrone.Core.Test.ImportListTests
                   .Returns((List<string> ids) => _existingAlbums.Where(a => ids.Contains(a.ForeignAlbumId)).ToList());
 
             Mocker.GetMock<IAlbumService>()
-                  .Setup(v => v.GetAllAlbums())
-                  .Returns(_existingAlbums);
+                  .Setup(v => v.FindByOldForeignIds(It.IsAny<List<string>>()))
+                  .Returns((List<string> ids) => _existingAlbums.Where(a => a.OldForeignAlbumIds.Any(ids.Contains)).ToList());
 
             Mocker.GetMock<IImportListItemService>()
                   .Setup(v => v.All())

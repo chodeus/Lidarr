@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -26,10 +27,11 @@ namespace NzbDrone.App.Test
 {
     // A file of its own, so it doesn't collide with other branches' checks in ContainerFixture
     [TestFixture]
-    public class MoreTracksSpecificationContainerFixture : TestBase
+    public class ImportSpecificationContainerFixture : TestBase
     {
-        [Test]
-        public void should_build_the_spec_with_its_full_constructor()
+        [TestCase(typeof(MoreTracksSpecification), "_upgradeDiskSpecification")]
+        [TestCase(typeof(AlbumUpgradeSpecification), "_formatService")]
+        public void should_build_the_spec_with_its_full_constructor(Type specType, string field)
         {
             var container = new Container(rules => rules.WithNzbDroneRules())
                 .AutoAddServices(AssemblyLoader.LoadBaseAssemblies())
@@ -48,10 +50,9 @@ namespace NzbDrone.App.Test
 
             var spec = container.GetServiceProvider()
                                 .GetRequiredService<IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>>>()
-                                .OfType<MoreTracksSpecification>()
-                                .Single();
+                                .Single(x => x.GetType() == specType);
 
-            typeof(MoreTracksSpecification).GetField("_upgradeDiskSpecification", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(spec).Should().NotBeNull();
+            specType.GetField(field, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(spec).Should().NotBeNull();
         }
     }
 }

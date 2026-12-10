@@ -4,6 +4,7 @@ using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Core.CustomFormats;
+using NzbDrone.Core.Datastore;
 using NzbDrone.Core.DecisionEngine.Specifications;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.TrackImport.Specifications;
@@ -88,7 +89,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
             {
                 Id = i + 1,
                 TrackFileId = i + 1,
-                TrackFile = new TrackFile { Id = i + 1, Quality = new QualityModel(q), SceneName = format }
+                TrackFile = new TrackFile { Id = i + 1, Quality = new QualityModel(q), SceneName = format, Path = $"/music/Artist/Album/{i + 1}.flac" }
             }).ToList();
         }
 
@@ -196,9 +197,32 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Specifications
         public void should_not_count_existing_library_files_as_an_upgrade()
         {
             var item = Incoming(_singleRelease, Quality.FLAC);
-            item.ExistingTracks = item.LocalTracks.ToList();
+            item.LocalTracks[0].Path = _existingRelease.Tracks.Value[0].TrackFile.Value.Path;
 
             Subject.IsSatisfiedBy(item, null).Accepted.Should().BeFalse();
+        }
+
+        [Test]
+        public void should_not_count_a_library_file_saved_in_another_unicode_form_as_an_upgrade()
+        {
+            var savedFile = _existingRelease.Tracks.Value[0].TrackFile.Value;
+            savedFile.Path = "/music/Artist/Café/1.flac";
+
+            var item = Incoming(_singleRelease, Quality.MP3_320, Quality.FLAC);
+            item.LocalTracks[0].Path = "/music/Artist/Café/1.flac";
+
+            Subject.IsSatisfiedBy(item, null).Accepted.Should().BeTrue();
+        }
+
+        [Test]
+        public void should_reject_a_smaller_release_when_an_existing_track_has_lost_its_saved_file()
+        {
+            _existingRelease.Tracks.Value[2].TrackFile = new LazyLoaded<TrackFile>(null);
+
+            var result = Subject.IsSatisfiedBy(Incoming(_singleRelease, Quality.FLAC), null);
+
+            result.Accepted.Should().BeFalse();
+            result.Reason.Should().Be("Has fewer tracks than existing release");
         }
 
         [Test]

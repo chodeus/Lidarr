@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Core.CustomFormats;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.MediaFiles.TrackImport.Identification;
 using NzbDrone.Core.Music;
@@ -34,6 +35,11 @@ namespace NzbDrone.Core.Parser.Model
         public bool SceneSource { get; set; }
         public string ReleaseGroup { get; set; }
         public string SceneName { get; set; }
+        public List<CustomFormat> CustomFormats { get; set; } = new List<CustomFormat>();
+        public int CustomFormatScore { get; set; }
+        public List<CustomFormat> OriginalFileNameCustomFormats { get; set; } = new List<CustomFormat>();
+        public int OriginalFileNameCustomFormatScore { get; set; }
+        public string FileNameUsedForCustomFormatCalculation { get; set; }
 
         // Under its artist's folder: already in the library, never a download's file
         public bool InArtistFolder => Artist != null && Artist.Path.IsNotNullOrWhiteSpace() && Artist.Path.IsParentPath(Path);

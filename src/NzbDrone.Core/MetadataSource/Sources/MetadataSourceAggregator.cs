@@ -63,9 +63,22 @@ namespace NzbDrone.Core.MetadataSource.Sources
 
         public Artist GetArtistInfo(string lidarrId, int metadataProfileId)
         {
-            var route = RouteFor(ProfileForArtist(lidarrId), lidarrId);
+            var profile = ProfileForArtist(lidarrId);
+            IMetadataSource answered = null;
 
-            return Lookup(route, s => s.GetArtistInfo(lidarrId, metadataProfileId), () => new ArtistNotFoundException(lidarrId), MergeAlbums);
+            Artist Ask(IMetadataSource source)
+            {
+                var found = source.GetArtistInfo(lidarrId, metadataProfileId);
+                answered = source;
+
+                return found;
+            }
+
+            var artist = Lookup(RouteFor(profile, lidarrId), Ask, () => new ArtistNotFoundException(lidarrId), MergeAlbums);
+
+            AddSupplements(profile, artist, lidarrId, metadataProfileId, answered);
+
+            return artist;
         }
 
         public HashSet<string> GetChangedArtists(DateTime startTime)
@@ -75,9 +88,11 @@ namespace NzbDrone.Core.MetadataSource.Sources
 
         public Tuple<string, Album, List<ArtistMetadata>> GetAlbumInfo(string id)
         {
-            var route = RouteFor(ProfileForAlbum(id), id);
+            var owner = OwnerOfAlbum(id);
+            var profile = owner != null && _profileService.HasTaggedProfiles() ? _profileService.BestForTags(owner.Tags) : _profileService.GetDefaultProfile();
+            var info = Lookup(RouteFor(profile, id), s => s.GetAlbumInfo(id), () => new AlbumNotFoundException(id), null, HasReleases);
 
-            return Lookup(route, s => s.GetAlbumInfo(id), () => new AlbumNotFoundException(id), null, HasReleases);
+            return owner == null || FamilyOf(owner.ForeignArtistId) == FamilyOf(info.Item1) ? info : KeepOwner(info, owner);
         }
 
         public HashSet<string> GetChangedAlbums(DateTime startTime)
@@ -176,7 +191,8 @@ namespace NzbDrone.Core.MetadataSource.Sources
                 return merge(found);
             }
 
-            foreach (var source in route.Fallback)
+            // A supplementary source still answers for its own IDs when nothing else can
+            foreach (var source in route.Fallback.Concat(route.Supplementary))
             {
                 if (Answered(source, out var result))
                 {
@@ -320,26 +336,13 @@ namespace NzbDrone.Core.MetadataSource.Sources
         private static Artist MergeAlbums(List<Artist> found)
         {
             var albums = found[0].Albums.Value;
-            var known = albums.SelectMany(AlbumIds).ToHashSet();
 
-            // A source that hasn't caught up with a merge may still list the album by an ID another one keeps as old
-            foreach (var album in found.Skip(1).SelectMany(other => other.Albums.Value))
+            foreach (var other in found.Skip(1))
             {
-                if (!AlbumIds(album).Any(known.Contains))
-                {
-                    albums.Add(album);
-                }
-
-                // A skipped album's IDs count too, so a later album or source that lists it by one of them still matches
-                known.UnionWith(AlbumIds(album));
+                albums.AddRange(MissingAlbums.ById(albums, other.Albums.Value));
             }
 
             return found[0];
-        }
-
-        private static IEnumerable<string> AlbumIds(Album album)
-        {
-            return (album.OldForeignAlbumIds ?? new List<string>()).Append(album.ForeignAlbumId);
         }
 
         private static string EntityKey(object entity)
@@ -364,17 +367,131 @@ namespace NzbDrone.Core.MetadataSource.Sources
             return artist == null ? _profileService.GetDefaultProfile() : _profileService.BestForTags(artist.Tags);
         }
 
-        private MetadataSourceProfile ProfileForAlbum(string foreignAlbumId)
+        // Only read when it can matter: a tagged profile picks the sources, or an album with another kind of ID than the default
+        // primaries came from a supplement or a fallback and keeps its owner, whatever role that source has now
+        private Artist OwnerOfAlbum(string foreignAlbumId)
         {
-            if (!_profileService.HasTaggedProfiles())
+            if (!_profileService.HasTaggedProfiles() && FamilyOf(foreignAlbumId) == PrimaryFamilyOf(_profileService.GetDefaultProfile()))
             {
-                return _profileService.GetDefaultProfile();
+                return null;
             }
 
             var album = _albumService.FindById(foreignAlbumId);
-            var artist = album == null ? null : _artistService.GetArtistByMetadataId(album.ArtistMetadataId);
 
-            return artist == null ? _profileService.GetDefaultProfile() : _profileService.BestForTags(artist.Tags);
+            return album == null ? null : _artistService.GetArtistByMetadataId(album.ArtistMetadataId);
+        }
+
+        // Supplementary sources only add albums the artist lacks; one with other IDs that is down keeps the albums it added before
+        private void AddSupplements(MetadataSourceProfile profile, Artist artist, string foreignArtistId, int metadataProfileId, IMetadataSource answered)
+        {
+            var albums = artist.Albums.Value;
+            var primary = albums.ToList();
+
+            // A supplement that answered for the artist when nothing else could would only repeat itself
+            foreach (var source in SourcesOf(profile).Where(x => x.Role == MetadataSourceRole.Supplementary && x.Source != answered).Select(x => x.Source))
+            {
+                var sameKind = source.CanHandleId(foreignArtistId);
+
+                if (!sameKind)
+                {
+                    AdoptAlbumsAddedBy(source, foreignArtistId, primary);
+                }
+
+                var id = sameKind
+                    ? foreignArtistId
+                    : artist.Metadata.Value.Links?.Select(l => source.IdFromLink(l.Url)).FirstOrDefault(i => i != null);
+
+                if (id == null)
+                {
+                    _logger.Debug("{0} has no link to {1}, keeping the albums it added before", artist.Name, source.Definition?.Name);
+                    albums.AddRange(AlbumsAddedBy(source, foreignArtistId, albums));
+                    continue;
+                }
+
+                try
+                {
+                    var listed = source.GetArtistInfo(id, metadataProfileId).Albums.Value;
+
+                    // An empty list is no proof the albums it added went away
+                    if (!sameKind && listed.Empty())
+                    {
+                        albums.AddRange(AlbumsAddedBy(source, foreignArtistId, albums));
+                        continue;
+                    }
+
+                    // With shared IDs, the same title under another ID is another album
+                    albums.AddRange(sameKind ? MissingAlbums.ById(albums, listed) : MissingAlbums.ByIdOrTitle(albums, listed));
+                }
+                catch (ArtistNotFoundException)
+                {
+                    _logger.Debug("{0} does not have {1}, keeping the albums it added before", source.Definition?.Name, id);
+
+                    if (!sameKind)
+                    {
+                        albums.AddRange(AlbumsAddedBy(source, foreignArtistId, albums));
+                    }
+                }
+
+                // Albums with the artist's own kind of IDs can't be told apart by source, so that outage fails the lookup like an And merge
+                catch (Exception ex) when (!sameKind)
+                {
+                    _logger.Warn(ex, "Supplementary metadata source {0} failed, keeping the albums it added before", source.Definition?.Name);
+                    albums.AddRange(AlbumsAddedBy(source, foreignArtistId, albums));
+                }
+            }
+        }
+
+        // By every ID, old ones too; one another source lists gives it its IDs, so refresh merges the two
+        private IEnumerable<Album> AlbumsAddedBy(IMetadataSource source, string foreignArtistId, List<Album> listed)
+        {
+            return MissingAlbums.ById(listed, StoredAlbumsOf(source, foreignArtistId));
+        }
+
+        // The primary now lists an album the supplement added: its ID becomes an old ID of the primary's album, so refresh merges the two
+        private void AdoptAlbumsAddedBy(IMetadataSource source, string foreignArtistId, List<Album> primary)
+        {
+            foreach (var (stored, match) in MissingAlbums.Matches(primary, StoredAlbumsOf(source, foreignArtistId)))
+            {
+                match.OldForeignAlbumIds ??= new List<string>();
+
+                if (!match.OldForeignAlbumIds.Contains(stored.ForeignAlbumId))
+                {
+                    match.OldForeignAlbumIds.Add(stored.ForeignAlbumId);
+                }
+            }
+        }
+
+        private List<Album> StoredAlbumsOf(IMetadataSource source, string foreignArtistId)
+        {
+            var local = _artistService.FindById(foreignArtistId);
+
+            return local == null ? new List<Album>() : _albumService.GetAlbumsByArtist(local.Id).Where(a => source.CanHandleId(a.ForeignAlbumId)).ToList();
+        }
+
+        private string PrimaryFamilyOf(MetadataSourceProfile profile)
+        {
+            return SourcesOf(profile).Where(x => x.Role == MetadataSourceRole.Primary).Select(x => x.Source.IdFamily).FirstOrDefault() ?? _lastResort.IdFamily;
+        }
+
+        // A supplementary album belongs to the artist it was added to, not to the supplement's copy of that artist
+        private static Tuple<string, Album, List<ArtistMetadata>> KeepOwner(Tuple<string, Album, List<ArtistMetadata>> info, Artist owner)
+        {
+            var (sourceArtistId, album, artists) = info;
+            var ownerMetadata = owner.Metadata.Value;
+
+            album.ArtistMetadata = ownerMetadata;
+
+            foreach (var track in album.AlbumReleases.Value.SelectMany(r => r.Tracks.Value).Where(t => t.ArtistMetadata.Value.ForeignArtistId == sourceArtistId))
+            {
+                track.ArtistMetadata = ownerMetadata;
+            }
+
+            return Tuple.Create(owner.ForeignArtistId, album, artists.Where(a => a.ForeignArtistId != sourceArtistId).Append(ownerMetadata).ToList());
+        }
+
+        private string FamilyOf(string foreignId)
+        {
+            return EnabledSources().Values.Append(_lastResort).FirstOrDefault(s => s.CanHandleId(foreignId))?.IdFamily;
         }
 
         private Route RouteFor(MetadataSourceProfile profile, string foreignId)
@@ -442,6 +559,7 @@ namespace NzbDrone.Core.MetadataSource.Sources
             {
                 Primary = sources.Where(x => x.Role == MetadataSourceRole.Primary).Select(x => x.Source).ToList(),
                 Fallback = sources.Where(x => x.Role == MetadataSourceRole.Fallback).Select(x => x.Source).ToList(),
+                Supplementary = sources.Where(x => x.Role == MetadataSourceRole.Supplementary).Select(x => x.Source).ToList(),
                 CombineAll = profile.PrimaryCombination == MetadataSourceCombination.And
             };
         }
@@ -470,6 +588,7 @@ namespace NzbDrone.Core.MetadataSource.Sources
         {
             public List<IMetadataSource> Primary { get; init; } = new();
             public List<IMetadataSource> Fallback { get; init; } = new();
+            public List<IMetadataSource> Supplementary { get; init; } = new();
             public bool CombineAll { get; init; }
         }
     }

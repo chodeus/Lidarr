@@ -8,6 +8,7 @@ using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
 using NzbDrone.Core.AutoTagging;
 using NzbDrone.Core.Configuration;
+using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Exceptions;
 using NzbDrone.Core.History;
 using NzbDrone.Core.ImportLists.Exclusions;
@@ -90,9 +91,8 @@ namespace NzbDrone.Core.Music
                 if (local.Metadata.Value.Status != ArtistStatusType.Deleted)
                 {
                     local.Metadata.Value.Status = ArtistStatusType.Deleted;
-                    _artistService.UpdateArtist(local);
                     _logger.Debug("Artist marked as deleted on MusicBrainz for {0}", local.Name);
-                    _eventAggregator.PublishEvent(new ArtistUpdatedEvent(local));
+                    PublishEntityUpdatedEvent(local);
                 }
 
                 _logger.Error($"Artist '{local.Name}' (mbid {local.Metadata.Value.ForeignArtistId}) was not found, it may have been removed from MusicBrainz.");
@@ -128,16 +128,6 @@ namespace NzbDrone.Core.Music
             local.UseMetadataFrom(remote);
             local.Metadata = remote.Metadata;
             local.LastInfoSync = DateTime.UtcNow;
-
-            try
-            {
-                local.Path = new DirectoryInfo(local.Path).FullName;
-                local.Path = local.Path.GetActualCasing();
-            }
-            catch (Exception e)
-            {
-                _logger.Warn(e, "Couldn't update artist path for " + local.Path);
-            }
 
             return result;
         }
@@ -205,7 +195,53 @@ namespace NzbDrone.Core.Music
 
         protected override void SaveEntity(Artist local)
         {
-            _artistService.UpdateArtist(local, publishUpdatedEvent: false);
+            _artistService.UpdateRefreshedFields(local);
+
+            // Tidied on a fresh read, so a move saved during the refresh keeps its path
+            var stored = Stored(local);
+
+            if (stored != null)
+            {
+                TidyPath(stored);
+            }
+        }
+
+        private void TidyPath(Artist artist)
+        {
+            var path = artist.Path;
+
+            try
+            {
+                path = new DirectoryInfo(path).FullName;
+                path = path.GetActualCasing();
+            }
+            catch (Exception e)
+            {
+                _logger.Warn(e, "Couldn't update artist path for " + artist.Path);
+                return;
+            }
+
+            if (path != artist.Path)
+            {
+                artist.Path = path;
+                _artistService.UpdateArtistPath(artist);
+            }
+        }
+
+        // The refresh works on a copy read before its lookup, so what reports or saves the artist afterwards reads it again, keeping
+        // the refresh's metadata (its not-found status is never stored); null once the artist is deleted
+        private Artist Stored(Artist artist)
+        {
+            try
+            {
+                var stored = _artistService.GetArtist(artist.Id);
+                stored.Metadata = artist.Metadata;
+                return stored;
+            }
+            catch (ModelNotFoundException)
+            {
+                return null;
+            }
         }
 
         protected override void DeleteEntity(Artist local, bool deleteFiles)
@@ -277,12 +313,22 @@ namespace NzbDrone.Core.Music
 
         protected override void PublishEntityUpdatedEvent(Artist entity)
         {
-            _eventAggregator.PublishEvent(new ArtistUpdatedEvent(entity));
+            var stored = Stored(entity);
+
+            if (stored != null)
+            {
+                _eventAggregator.PublishEvent(new ArtistUpdatedEvent(stored));
+            }
         }
 
         protected override void PublishRefreshCompleteEvent(Artist entity)
         {
-            _eventAggregator.PublishEvent(new ArtistRefreshCompleteEvent(entity));
+            var stored = Stored(entity);
+
+            if (stored != null)
+            {
+                _eventAggregator.PublishEvent(new ArtistRefreshCompleteEvent(stored));
+            }
         }
 
         protected override void PublishChildrenUpdatedEvent(Artist entity, List<Album> newChildren, List<Album> updateChildren, List<Album> removedChildren)
@@ -346,23 +392,57 @@ namespace NzbDrone.Core.Music
                 {
                     var artist = _artistService.GetArtist(artistId);
                     updated |= RefreshEntityInfo(artist, null, true, false, null);
-                    UpdateTags(artist);
-                    artists.Add(artist);
+
+                    TagForRescan(Stored(artist), artists);
                 }
                 catch (Exception e)
                 {
-                    var artist = _artistService.GetArtist(artistId);
+                    Artist artist;
+
+                    try
+                    {
+                        artist = _artistService.GetArtist(artistId);
+                    }
+                    catch (ModelNotFoundException)
+                    {
+                        // Merged into another artist, or deleted, during the refresh
+                        _logger.Error(e, "Couldn't refresh info for Artist {0}, which no longer exists", artistId);
+                        continue;
+                    }
+
                     _logger.Error(e, "Couldn't refresh info for Artist '{0}' [{1}]", artist.Name, artist.ForeignArtistId);
-                    UpdateTags(artist);
-                    artists.Add(artist);
+                    TagForRescan(artist, artists);
                 }
             }
 
             RescanArtists(artists, isNew, trigger, updated);
         }
 
+        // The disk scan fails for the whole list when one artist is gone, so one deleted while the rules ran is left out
+        private void TagForRescan(Artist artist, List<Artist> rescan)
+        {
+            if (artist == null)
+            {
+                return;
+            }
+
+            UpdateTags(artist);
+
+            var stored = Stored(artist);
+
+            if (stored != null)
+            {
+                rescan.Add(stored);
+            }
+        }
+
         private void UpdateTags(Artist artist)
         {
+            if (artist == null)
+            {
+                return;
+            }
+
             _logger.Trace("Updating tags for {0}", artist);
 
             var tagsAdded = new HashSet<int>();
@@ -389,7 +469,17 @@ namespace NzbDrone.Core.Music
 
             if (tagsAdded.Any() || tagsRemoved.Any())
             {
-                _artistService.UpdateArtist(artist);
+                // Applied to a fresh read and saved alone, so an edit saved while the rules ran stays
+                var stored = Stored(artist);
+
+                if (stored == null)
+                {
+                    return;
+                }
+
+                stored.Tags.ExceptWith(tagsRemoved);
+                stored.Tags.UnionWith(tagsAdded);
+                _artistService.UpdateArtistTags(stored);
                 _logger.Debug("Updated tags for '{0}'. Added: {1}, Removed: {2}", artist.Name, tagsAdded.Count, tagsRemoved.Count);
             }
         }
@@ -439,12 +529,12 @@ namespace NzbDrone.Core.Music
                             _logger.Error(e, "Couldn't refresh info for Artist '{0}' [{1}]", artistLocal.Name, artistLocal.ForeignArtistId);
                         }
 
-                        UpdateTags(artistLocal);
+                        UpdateTags(Stored(artistLocal));
                     }
                     else
                     {
                         _logger.Info("Skipping refresh of Artist '{0}' [{1}]", artistLocal.Name, artistLocal.ForeignArtistId);
-                        UpdateTags(artistLocal);
+                        UpdateTags(Stored(artistLocal));
                     }
                 }
 

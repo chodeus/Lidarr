@@ -180,6 +180,34 @@ namespace NzbDrone.Core.Test.ImportListTests
                 .Verify(v => v.SearchForNewAlbum(It.IsAny<string>(), It.IsAny<string>()), Times.Once());
         }
 
+        [TestCase("Artist Name", "")]
+        [TestCase("Artist Name", " ")]
+        [TestCase("", "")]
+        [TestCase(" ", "")]
+        public void should_add_album_under_the_found_artist_if_artist_is_blank(string artistName, string artistId)
+        {
+            _importListReports.First().Album = "Album Title";
+            _importListReports.First().Artist = artistName;
+            _importListReports.First().ArtistMusicBrainzId = artistId;
+
+            Mocker.GetMock<ISearchForNewAlbum>()
+                .Setup(v => v.SearchForNewAlbum(It.IsAny<string>(), It.IsAny<string>()))
+                .Returns(new List<Album>
+                {
+                    new Album
+                    {
+                        ForeignAlbumId = "00000000-0000-0000-0000-00000000000a",
+                        Title = "Album Title",
+                        ArtistMetadata = new ArtistMetadata { ForeignArtistId = "00000000-0000-0000-0000-00000000000b", Name = "Artist Name" }
+                    }
+                });
+
+            Subject.Execute(new ImportListSyncCommand());
+
+            Mocker.GetMock<IAddAlbumService>()
+                .Verify(v => v.AddAlbums(It.Is<List<Album>>(t => t.Count == 1 && t.First().Artist.Value.ForeignArtistId == "00000000-0000-0000-0000-00000000000b" && t.First().Artist.Value.Name == "Artist Name"), false, It.IsAny<bool>()));
+        }
+
         [Test]
         public void should_not_search_if_album_title_and_album_id()
         {

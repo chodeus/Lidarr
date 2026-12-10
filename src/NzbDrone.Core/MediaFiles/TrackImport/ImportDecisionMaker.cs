@@ -220,8 +220,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
         private void SetSavedOrGrabValues(List<LocalTrack> localTracks, DownloadClientItem downloadClientItem, bool newDownload)
         {
-            // A scan keeps every file in place; manual import keeps those in the artist folder
-            var libraryTracks = localTracks.Where(x => !newDownload || x.InArtistFolder).ToList();
+            var libraryTracks = localTracks.Where(x => x.IsLibraryFile(newDownload)).ToList();
 
             if (libraryTracks.Any())
             {
@@ -243,9 +242,12 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                 return;
             }
 
+            var flags = grab.GetIndexerFlags();
+
             foreach (var localTrack in localTracks.Except(libraryTracks))
             {
                 localTrack.SceneName = grab.SourceTitle;
+                localTrack.IndexerFlags = flags;
             }
         }
 

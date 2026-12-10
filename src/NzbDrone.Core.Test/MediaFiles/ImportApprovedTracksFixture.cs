@@ -7,6 +7,7 @@ using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Common;
+using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Core.DecisionEngine;
 using NzbDrone.Core.Download;
@@ -241,6 +242,20 @@ namespace NzbDrone.Core.Test.MediaFiles
 
             Mocker.GetMock<IUpgradeMediaFiles>()
                 .Verify(v => v.UpgradeTrackFile(It.Is<TrackFile>(e => e.SceneName == firstDecision.Item.SceneName), _approvedDecisions.First().Item, false),
+                    Times.Once());
+        }
+
+        [TestCase(null, @"Alien Ant Farm\Alien Ant Farm - 01 - Pilot.mp3")]
+        [TestCase(@"C:\Test\Music\Alien Ant Farm\Alien Ant Farm - 01 - Pilot.mp3", "Alien Ant Farm - 01 - Pilot.mp3")]
+        public void should_store_the_path_relative_to_the_download_or_else_to_the_grandparent_folder(string outputPath, string originalFilePath)
+        {
+            _downloadClientItem.OutputPath = outputPath == null ? default : new OsPath(outputPath.AsOsAgnostic());
+            Mocker.GetMock<IHistoryService>().Setup(s => s.Find(_downloadClientItem.DownloadId, EntityHistoryEventType.Grabbed)).Returns(new List<EntityHistory>());
+
+            Subject.Import(new List<ImportDecision<LocalTrack>> { _approvedDecisions.First() }, true, _downloadClientItem);
+
+            Mocker.GetMock<IUpgradeMediaFiles>()
+                .Verify(v => v.UpgradeTrackFile(It.Is<TrackFile>(e => e.OriginalFilePath == originalFilePath.AsOsAgnostic()), _approvedDecisions.First().Item, It.IsAny<bool>()),
                     Times.Once());
         }
 

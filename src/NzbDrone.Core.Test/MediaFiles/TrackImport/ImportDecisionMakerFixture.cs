@@ -447,6 +447,22 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport
         }
 
         [Test]
+        public void should_give_downloaded_files_the_grab_flags()
+        {
+            GivenAugmentationSuccess();
+            GivenSpecifications(_pass1);
+
+            var itemInfo = GivenDownload("dl-1");
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.Find("dl-1", EntityHistoryEventType.Grabbed))
+                  .Returns(new List<EntityHistory> { new EntityHistory { Date = DateTime.UtcNow, Data = new Dictionary<string, string> { { "indexerFlags", "Freeleech" } } } });
+
+            var result = Subject.GetImportDecisions(_fileInfos, _idOverrides, itemInfo, new ImportDecisionMakerConfig { NewDownload = true });
+
+            result.Single().Item.IndexerFlags.Should().Be(IndexerFlags.Freeleech);
+        }
+
+        [Test]
         public void should_leave_scene_name_unset_when_built_with_develops_constructor()
         {
             GivenAugmentationSuccess();

@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using FizzWare.NBuilder;
@@ -443,6 +444,56 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
 
             Mocker.GetMock<IEventAggregator>()
                 .Verify(v => v.PublishEvent(It.IsAny<TrackFileRetaggedEvent>()), Times.Once());
+        }
+
+        private static DateTime? ParseDate(string date)
+        {
+            return date == null ? null : DateTime.Parse(date, CultureInfo.InvariantCulture);
+        }
+
+        [TestCase("0001-01-01", "2009-04-01", null, "2009-04-01", 2009u)]
+        [TestCase("2019-03-01", "0001-01-01", "2019-03-01", null, 0u)]
+        [TestCase("2019-03-01", "2009-04-01", "2019-03-01", "2009-04-01", 2009u)]
+        public void get_metadata_should_leave_a_year_one_date_blank(string releaseDate, string albumDate, string date, string originalDate, uint year)
+        {
+            var file = GivenPopulatedTrackfile(0);
+            var release = file.Tracks.Value[0].AlbumRelease.Value;
+            release.ReleaseDate = ParseDate(releaseDate);
+            release.Album.Value.ReleaseDate = ParseDate(albumDate);
+
+            var tag = Subject.GetTrackMetadata(file);
+
+            tag.Date.Should().Be(ParseDate(date));
+            tag.OriginalReleaseDate.Should().Be(ParseDate(originalDate));
+            tag.Year.Should().Be(year);
+            tag.OriginalYear.Should().Be(year);
+        }
+
+        [TestCase("nin.flac")]
+        [TestCase("nin.mp3")]
+        [TestCase("nin.m4a")]
+        public void write_tags_should_clear_year_one_dates_already_in_the_file(string filename)
+        {
+            GivenFileCopy(filename);
+            _testTags.Date = DateTime.MinValue;
+            _testTags.OriginalReleaseDate = DateTime.MinValue;
+            _testTags.Write(_copiedFile);
+
+            var before = Subject.ReadAudioTag(_copiedFile);
+            before.Date.Should().Be(DateTime.MinValue);
+            before.OriginalReleaseDate.Should().Be(DateTime.MinValue);
+
+            var file = GivenPopulatedTrackfile(0);
+            file.Path = _copiedFile;
+            var release = file.Tracks.Value[0].AlbumRelease.Value;
+            release.ReleaseDate = DateTime.MinValue;
+            release.Album.Value.ReleaseDate = DateTime.MinValue;
+
+            Subject.WriteTags(file, false, true);
+
+            var onDisk = Subject.ReadAudioTag(_copiedFile);
+            onDisk.Date.Should().BeNull();
+            onDisk.OriginalReleaseDate.Should().BeNull();
         }
 
         [Test]

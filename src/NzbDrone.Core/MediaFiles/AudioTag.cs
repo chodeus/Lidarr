@@ -516,6 +516,7 @@ namespace NzbDrone.Core.MediaFiles
             {
                 // Id3v2.3 tags can only store the year, not the full date
                 if (OriginalReleaseDate.HasValue &&
+                    other.OriginalReleaseDate.HasValue &&
                     OriginalReleaseDate.Value.Month == 1 &&
                     OriginalReleaseDate.Value.Day == 1)
                 {

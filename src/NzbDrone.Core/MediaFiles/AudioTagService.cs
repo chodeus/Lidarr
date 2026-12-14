@@ -133,6 +133,8 @@ namespace NzbDrone.Core.MediaFiles
                     }
                 }
 
+                var albumDate = AlbumYearMatcher.HasDate(album.ReleaseDate) ? album.ReleaseDate : null;
+
                 return new AudioTag
                 {
                     Title = track.Title,
@@ -146,10 +148,10 @@ namespace NzbDrone.Core.MediaFiles
 
                     // We may have omitted media so index in the list isn't the same as medium number
                     Media = release.Media.SingleOrDefault(x => x.Number == track.MediumNumber)?.Format,
-                    Date = release.ReleaseDate,
-                    Year = (uint)(album.ReleaseDate?.Year ?? 0),
-                    OriginalReleaseDate = album.ReleaseDate,
-                    OriginalYear = (uint)(album.ReleaseDate?.Year ?? 0),
+                    Date = AlbumYearMatcher.HasDate(release.ReleaseDate) ? release.ReleaseDate : null,
+                    Year = (uint)(albumDate?.Year ?? 0),
+                    OriginalReleaseDate = albumDate,
+                    OriginalYear = (uint)(albumDate?.Year ?? 0),
                     Publisher = release.Label.FirstOrDefault(),
                     Genres = album.Genres.Any() ? album.Genres.ToArray() : artist.Genres.ToArray(),
                     ImageFile = imageFile,

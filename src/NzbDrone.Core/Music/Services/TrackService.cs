@@ -20,12 +20,12 @@ namespace NzbDrone.Core.Music
         List<Track> TracksWithoutFiles(int albumId);
         List<Track> GetTracksByFileId(int trackFileId);
         List<Track> GetTracksByFileId(IEnumerable<int> trackFileIds);
+        void MoveFilesToRelease(List<int> fromReleaseIds, int toReleaseId);
         void UpdateTrack(Track track);
         void InsertMany(List<Track> tracks);
         void UpdateMany(List<Track> tracks);
         void DeleteMany(List<Track> tracks);
         void SetFileIds(List<Track> tracks);
-        void MoveFilesToRelease(List<int> fromReleaseIds, int toReleaseId);
     }
 
     public class TrackService : ITrackService,

@@ -278,7 +278,7 @@ namespace NzbDrone.Core.MediaFiles
                 newTags.ImageSize = oldTags.ImageSize;
             }
 
-            if (newTags.Genres == null || newTags.Genres.Length == 0)
+            if (newTags.Genres.Length == 0)
             {
                 newTags.Genres = oldTags.Genres;
             }

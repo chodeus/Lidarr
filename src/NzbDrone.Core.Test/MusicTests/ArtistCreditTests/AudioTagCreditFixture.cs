@@ -7,6 +7,7 @@ using NzbDrone.Common.Disk;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Music.ArtistCredits;
+using NzbDrone.Core.Profiles.Tagging;
 using NzbDrone.Core.Test.Framework;
 using NzbDrone.Test.Common.AutoMoq;
 
@@ -23,6 +24,10 @@ namespace NzbDrone.Core.Test.MusicTests.ArtistCreditTests
         public void Setup()
         {
             Mocker.Resolve<IDiskProvider>(FileSystemType.Actual);
+
+            Mocker.GetMock<ITaggingProfileService>()
+                .Setup(x => x.GetSeededDefaultProfile())
+                .Returns(() => new TaggingProfile());
         }
 
         [TearDown]

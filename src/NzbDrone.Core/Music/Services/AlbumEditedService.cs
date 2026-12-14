@@ -29,8 +29,8 @@ namespace NzbDrone.Core.Music
                 if (!new_monitored.SetEquals(old_monitored) ||
                     (!message.OldAlbum.AnyReleaseOk && message.Album.AnyReleaseOk))
                 {
-                    // Unlink any old track files
-                    var tracks = _trackService.GetTracksByAlbum(message.Album.Id);
+                    // The new releases are already saved, so the old monitored ones come from the event
+                    var tracks = old_monitored.SelectMany(x => _trackService.GetTracksByRelease(x)).ToList();
                     tracks.ForEach(x => x.TrackFileId = 0);
                     _trackService.SetFileIds(tracks);
 

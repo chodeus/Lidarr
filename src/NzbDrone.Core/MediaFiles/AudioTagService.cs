@@ -12,6 +12,7 @@ using NzbDrone.Core.MediaFiles.Events;
 using NzbDrone.Core.Messaging.Commands;
 using NzbDrone.Core.Messaging.Events;
 using NzbDrone.Core.Music;
+using NzbDrone.Core.Music.ArtistCredits;
 using NzbDrone.Core.Parser;
 using NzbDrone.Core.Parser.Model;
 using NzbDrone.Core.Profiles.Tagging;
@@ -175,7 +176,9 @@ namespace NzbDrone.Core.MediaFiles
                 return new AudioTag
                 {
                     Title = track.Title,
-                    Performers = new[] { artist.Name },
+                    Performers = new[] { AlbumArtistCreditLookup.TrackArtistTag(album, track, artist.Name) },
+
+                    // Players group albums by this tag: a full credit here becomes an artist of its own
                     AlbumArtists = new[] { albumartist.Name },
                     Track = (uint)track.AbsoluteTrackNumber,
                     TrackCount = (uint)release.Tracks.Value.Count(x => x.MediumNumber == track.MediumNumber),

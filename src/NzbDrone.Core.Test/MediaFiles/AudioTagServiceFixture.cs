@@ -327,6 +327,52 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
             onDisk.OriginalReleaseDate.HasValue.Should().BeFalse();
         }
 
+        private static int Id3Version(string path)
+        {
+            var header = new byte[4];
+            using (var stream = File.OpenRead(path))
+            {
+                stream.ReadExactly(header);
+            }
+
+            return header[0] == 'I' && header[1] == 'D' && header[2] == '3' ? header[3] : 0;
+        }
+
+        [TestCase(2, 3)]
+        [TestCase(3, 3)]
+        [TestCase(4, 4)]
+        public void should_save_an_id3v2_2_tag_as_version_3_and_keep_the_others(int version, int savedVersion)
+        {
+            GivenFileCopy("nin.mp3");
+
+            using (var file = TagLib.File.Create(_copiedFile))
+            {
+                ((TagLib.Id3v2.Tag)file.GetTag(TagLib.TagTypes.Id3v2)).Version = (byte)version;
+                file.Save();
+            }
+
+            Id3Version(_copiedFile).Should().Be(version);
+
+            _testTags.Write(_copiedFile);
+
+            Id3Version(_copiedFile).Should().Be(savedVersion);
+
+            var onDisk = Subject.ReadAudioTag(_copiedFile);
+            onDisk.Date.Should().Be(new DateTime(2019, 3, 1));
+            onDisk.OriginalReleaseDate.Value.Year.Should().Be(2009);
+        }
+
+        [TestCase("nin.flac")]
+        [TestCase("nin.m4a")]
+        public void should_not_add_id3v2_to_other_formats(string filename)
+        {
+            GivenFileCopy(filename);
+
+            _testTags.Write(_copiedFile);
+
+            Id3Version(_copiedFile).Should().Be(0);
+        }
+
         [Test]
         public void should_ignore_non_parsable_id3v23_date()
         {

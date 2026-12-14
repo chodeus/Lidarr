@@ -330,6 +330,13 @@ namespace NzbDrone.Core.MediaFiles
             try
             {
                 file = TagLib.File.Create(path);
+
+                // ID3v2.2 has no frames for the dates: save it as ID3v2.3, the oldest version that has them
+                if (file.GetTag(TagTypes.Id3v2) is TagLib.Id3v2.Tag id3v2 && id3v2.Version < 3)
+                {
+                    id3v2.Version = 3;
+                }
+
                 var tag = file.Tag;
 
                 // do the ones with direct support in TagLib

@@ -505,6 +505,24 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
             tag.Publisher.Should().Be("Lidarr Label");
         }
 
+        [Test]
+        public void write_tags_should_keep_several_label_fields_lidarr_has_no_label_for()
+        {
+            var file = GivenFileWithGenresAndLabel("nin.flac");
+            using (var tagFile = TagLib.File.Create(_copiedFile))
+            {
+                ((TagLib.Ogg.XiphComment)tagFile.GetTag(TagLib.TagTypes.Xiph)).SetField("LABEL", new[] { "Label A", "Label B" });
+                tagFile.Save();
+            }
+
+            Subject.WriteTags(file, false, true);
+
+            using (var tagFile = TagLib.File.Create(_copiedFile))
+            {
+                ((TagLib.Ogg.XiphComment)tagFile.GetTag(TagLib.TagTypes.Xiph)).GetField("LABEL").Should().Equal("Label A", "Label B");
+            }
+        }
+
         [TestCase("nin.mp3")]
         public void retag_preview_should_not_list_genres_or_label_lidarr_has_none_for(string filename)
         {

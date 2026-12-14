@@ -385,7 +385,13 @@ namespace NzbDrone.Core.MediaFiles
                     flactag.SetField("TRACKNUMBER", Track);
                     flactag.SetField("TOTALDISCS", DiscCount);
                     flactag.SetField("MEDIA", Media);
-                    flactag.SetField("LABEL", Publisher);
+
+                    // Null leaves the field: a file with several LABEL fields reads as none
+                    if (Publisher != null)
+                    {
+                        flactag.SetField("LABEL", Publisher);
+                    }
+
                     flactag.SetField("MUSICBRAINZ_ALBUMCOMMENT", MusicBrainzAlbumComment);
 
                     // Add the alternate mappings used by picard (we write both)

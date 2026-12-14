@@ -25,6 +25,7 @@ namespace NzbDrone.Core.Music
         void UpdateMany(List<Track> tracks);
         void DeleteMany(List<Track> tracks);
         void SetFileIds(List<Track> tracks);
+        void MoveFilesToRelease(List<int> fromReleaseIds, int toReleaseId);
     }
 
     public class TrackService : ITrackService,
@@ -120,6 +121,40 @@ namespace NzbDrone.Core.Music
         public void SetFileIds(List<Track> tracks)
         {
             _trackRepository.SetFileId(tracks);
+        }
+
+        // A file moves only onto a track of the same recording that has no file; the rest stay where they are
+        public void MoveFilesToRelease(List<int> fromReleaseIds, int toReleaseId)
+        {
+            if (!fromReleaseIds.Any())
+            {
+                return;
+            }
+
+            var empty = GetTracksByRelease(toReleaseId).Where(t => t.TrackFileId == 0).ToList();
+            var changed = new List<Track>();
+
+            foreach (var track in GetTracksByReleases(fromReleaseIds).Where(t => t.TrackFileId > 0 && !string.IsNullOrEmpty(t.ForeignRecordingId)))
+            {
+                var target = empty.FirstOrDefault(t => t.ForeignRecordingId == track.ForeignRecordingId);
+
+                if (target == null)
+                {
+                    continue;
+                }
+
+                target.TrackFileId = track.TrackFileId;
+                track.TrackFileId = 0;
+                empty.Remove(target);
+                changed.Add(target);
+                changed.Add(track);
+            }
+
+            if (changed.Any())
+            {
+                _logger.Debug("Moved {0} files onto release {1}", changed.Count / 2, toReleaseId);
+                SetFileIds(changed);
+            }
         }
 
         public void Handle(ReleaseDeletedEvent message)

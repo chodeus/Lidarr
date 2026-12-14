@@ -409,6 +409,49 @@ namespace NzbDrone.Core.Test.MediaFiles
             Directory.GetDirectories(_artist.Path, ".*", SearchOption.AllDirectories).Should().BeEmpty();
         }
 
+        private void GivenRecordings(TestAlbum album, params string[] recordings)
+        {
+            for (var i = 0; i < recordings.Length; i++)
+            {
+                album.OldTracks[i].ForeignRecordingId = recordings[i];
+                Db.Update(album.OldTracks[i]);
+            }
+        }
+
+        private Track GivenNewReleaseTrack(TestAlbum album, string recording)
+        {
+            var track = Builder<Track>.CreateNew().With(t => t.Id = 0).With(t => t.ForeignTrackId = album.Name + "-new-" + recording).With(t => t.ForeignRecordingId = recording).With(t => t.AlbumReleaseId = album.NewRelease.Id).With(t => t.TrackFileId = 0).Build();
+            Db.Insert(track);
+            return track;
+        }
+
+        // Without replacing, the previous files stay: each moves to the new release's track of its recording that has no file
+        [Test]
+        public void import_without_replacing_should_move_previous_files_onto_the_new_releases_empty_tracks_of_their_recording()
+        {
+            var album = GivenAlbum("A", "A", "A", "A");
+            GivenRecordings(album, "rec-1", "rec-2", "rec-3");
+            album.NewTrack.ForeignRecordingId = "rec-1";
+            Db.Update(album.NewTrack);
+            var empty = GivenNewReleaseTrack(album, "rec-2");
+            GivenOnlyTheseImport(album);
+            Mocker.SetConstant<IReplaceTrackFiles>(Mocker.Resolve<TrackFileReplacementService>());
+
+            var results = Subject.Import(new List<ImportDecision<LocalTrack>> { Incoming(album) }, false);
+
+            results.Should().ContainSingle(r => r.Result == ImportResultType.Imported);
+            album.OldPaths.Where(p => !File.Exists(p)).Should().BeEmpty();
+
+            var files = Db.All<TrackFile>().ToDictionary(f => f.Path, f => f.Id);
+            var tracks = Db.All<Track>().ToDictionary(t => t.Id, t => t.TrackFileId);
+            tracks[empty.Id].Should().Be(files[album.OldPaths[1]]);
+            tracks[album.OldTracks[1].Id].Should().Be(0);
+            tracks[album.OldTracks[0].Id].Should().Be(files[album.OldPaths[0]], "the new release's track of that recording has the imported file");
+            tracks[album.OldTracks[2].Id].Should().Be(files[album.OldPaths[2]], "the new release has no track of that recording");
+            tracks[album.NewTrack.Id].Should().Be(files[Path.Combine(_artist.Path, "A - Single.flac")]);
+            Db.All<AlbumRelease>().Single(r => r.Id == album.NewRelease.Id).Monitored.Should().BeTrue();
+        }
+
         // develop's RemoveExistingTrackFiles never read the monitored flag, so two flagged releases must still import
         [Test]
         public void should_still_import_when_two_releases_are_monitored()

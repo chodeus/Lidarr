@@ -706,10 +706,13 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
             _logger.Debug("Updating release to {0} [{1} tracks]", release, release.TrackCount);
 
+            List<int> previous;
+
             try
             {
                 // The import loop cached the old list for the TrackImported events, so it gets the switch too, once it holds
                 var cached = album.AlbumReleases.Value;
+                previous = cached.Where(r => r.Monitored && r.Id != release.Id).Select(r => r.Id).ToList();
                 album.AlbumReleases = _releaseService.SetMonitored(release);
                 cached.ForEach(r => r.Monitored = r.Id == release.Id);
             }
@@ -718,6 +721,16 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                 // The new files are in; the previous ones stay where they wait rather than go to the bin
                 _logger.Error(e, "Couldn't switch {0} to release {1}; its previous files are in {2}", album, release, replacement == null ? "-" : string.Join(", ", replacement.BackupFolders(_diskProvider)));
                 return;
+            }
+
+            try
+            {
+                // Not a rescan of the previous release's files: an equal copy would import again and switch the release back
+                _trackService.MoveFilesToRelease(previous, release.Id);
+            }
+            catch (Exception e)
+            {
+                _logger.Warn(e, "Couldn't move the files of {0}'s previous release onto {1}", album, release);
             }
 
             // Publish album edited event.

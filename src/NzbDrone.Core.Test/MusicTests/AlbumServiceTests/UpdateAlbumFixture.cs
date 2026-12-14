@@ -46,7 +46,7 @@ namespace NzbDrone.Core.Test.MusicTests.AlbumServiceTests
             Db.Insert(_album);
 
             _oldRelease = GivenRelease("old", true, 2, 1);
-            _newRelease = GivenRelease("new", false, 3, 0);
+            _newRelease = GivenRelease("new", false, 3, 2);
 
             // Runs where the event aggregator would run the handlers: before UpdateAlbum returns
             Mocker.GetMock<IEventAggregator>()
@@ -95,6 +95,7 @@ namespace NzbDrone.Core.Test.MusicTests.AlbumServiceTests
 
             var tracks = Mocker.Resolve<TrackRepository>().All().ToList();
             tracks.Where(t => t.AlbumReleaseId == _oldRelease.Id).Should().HaveCount(2).And.OnlyContain(t => t.TrackFileId == 0);
+            tracks.Where(t => t.AlbumReleaseId == _newRelease.Id).Should().HaveCount(3).And.OnlyContain(t => t.TrackFileId == 2);
 
             Mocker.GetMock<IManageCommandQueue>()
                 .Verify(x => x.Push(It.Is<RescanFoldersCommand>(c => c.Folders.Single() == _artist.Path), It.IsAny<CommandPriority>(), It.IsAny<CommandTrigger>()), Times.Once());
@@ -113,7 +114,8 @@ namespace NzbDrone.Core.Test.MusicTests.AlbumServiceTests
             _statsAtEvent.Single().TotalTrackCount.Should().Be(2);
 
             var tracks = Mocker.Resolve<TrackRepository>().All().ToList();
-            tracks.Where(t => t.AlbumReleaseId == _oldRelease.Id).Should().OnlyContain(t => t.TrackFileId == 1);
+            tracks.Where(t => t.AlbumReleaseId == _oldRelease.Id).Should().HaveCount(2).And.OnlyContain(t => t.TrackFileId == 1);
+            tracks.Where(t => t.AlbumReleaseId == _newRelease.Id).Should().HaveCount(3).And.OnlyContain(t => t.TrackFileId == 2);
 
             Mocker.GetMock<IManageCommandQueue>()
                 .Verify(x => x.Push(It.IsAny<RescanFoldersCommand>(), It.IsAny<CommandPriority>(), It.IsAny<CommandTrigger>()), Times.Never());

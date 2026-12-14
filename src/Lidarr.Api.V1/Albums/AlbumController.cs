@@ -157,7 +157,6 @@ namespace Lidarr.Api.V1.Albums
             var model = albumResource.ToModel(album);
 
             _albumService.UpdateAlbum(model);
-            _releaseService.UpdateMany(model.AlbumReleases.Value);
 
             BroadcastResourceChange(ModelAction.Updated, model.Id);
 

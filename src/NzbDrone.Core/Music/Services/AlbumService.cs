@@ -50,18 +50,21 @@ namespace NzbDrone.Core.Music
                                 IHandle<ArtistsDeletedEvent>
     {
         private readonly IAlbumRepository _albumRepository;
+        private readonly IReleaseService _releaseService;
         private readonly IEventAggregator _eventAggregator;
         private readonly IMediaFileService _mediaFileService;
         private readonly IAlbumYearMatcher _yearMatcher;
         private readonly Logger _logger;
 
         public AlbumService(IAlbumRepository albumRepository,
+                            IReleaseService releaseService,
                             IEventAggregator eventAggregator,
                             IMediaFileService mediaFileService,
                             IAlbumYearMatcher yearMatcher,
                             Logger logger)
         {
             _albumRepository = albumRepository;
+            _releaseService = releaseService;
             _eventAggregator = eventAggregator;
             _mediaFileService = mediaFileService;
             _yearMatcher = yearMatcher;
@@ -374,12 +377,18 @@ namespace NzbDrone.Core.Music
         public Album UpdateAlbum(Album album)
         {
             var storedAlbum = GetAlbum(album.Id);
-            var updatedAlbum = _albumRepository.Update(album);
 
-            // If updatedAlbum has populated the Releases, populate in the storedAlbum too
-            if (updatedAlbum.AlbumReleases.IsLoaded)
+            // Load the stored releases before the edited ones are saved: the edited event compares the two
+            if (album.AlbumReleases.IsLoaded)
             {
                 storedAlbum.AlbumReleases.LazyLoad();
+            }
+
+            var updatedAlbum = _albumRepository.Update(album);
+
+            if (updatedAlbum.AlbumReleases.IsLoaded)
+            {
+                _releaseService.UpdateMany(updatedAlbum.AlbumReleases.Value);
             }
 
             _eventAggregator.PublishEvent(new AlbumEditedEvent(updatedAlbum, storedAlbum));

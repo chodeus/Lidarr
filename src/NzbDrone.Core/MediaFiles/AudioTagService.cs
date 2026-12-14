@@ -270,6 +270,25 @@ namespace NzbDrone.Core.MediaFiles
             tags.Write(path);
         }
 
+        // Without scrubbing, the cover size, genres and label keep the file's own when Lidarr has none
+        private static void KeepFileValuesLidarrLacks(AudioTag oldTags, AudioTag newTags)
+        {
+            if (newTags.ImageFile == null)
+            {
+                newTags.ImageSize = oldTags.ImageSize;
+            }
+
+            if (newTags.Genres == null || newTags.Genres.Length == 0)
+            {
+                newTags.Genres = oldTags.Genres;
+            }
+
+            if (string.IsNullOrWhiteSpace(newTags.Publisher))
+            {
+                newTags.Publisher = oldTags.Publisher;
+            }
+        }
+
         public void WriteTags(TrackFile trackfile, bool newDownload, bool force = false)
         {
             WriteTags(trackfile, GetTaggingProfile(trackfile), newDownload, force);
@@ -306,10 +325,9 @@ namespace NzbDrone.Core.MediaFiles
             var oldTags = ReadAudioTag(path);
             var newTags = GetTrackMetadata(trackfile, taggingProfile);
 
-            // We don't overwrite image when new image is null
-            if (newTags.ImageFile == null && !taggingProfile.ScrubAudioTags)
+            if (!taggingProfile.ScrubAudioTags)
             {
-                newTags.ImageSize = oldTags.ImageSize;
+                KeepFileValuesLidarrLacks(oldTags, newTags);
             }
 
             var diff = oldTags.Diff(newTags);
@@ -478,10 +496,9 @@ namespace NzbDrone.Core.MediaFiles
                 var oldTags = ReadAudioTag(f.Path);
                 var newTags = GetTrackMetadata(f, taggingProfile);
 
-                // We don't overwrite image when new image is null
-                if (newTags.ImageFile == null && !taggingProfile.ScrubAudioTags)
+                if (!taggingProfile.ScrubAudioTags)
                 {
-                    newTags.ImageSize = oldTags.ImageSize;
+                    KeepFileValuesLidarrLacks(oldTags, newTags);
                 }
 
                 var diff = oldTags.Diff(newTags);

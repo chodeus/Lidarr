@@ -449,6 +449,79 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
                 .Verify(v => v.PublishEvent(It.IsAny<TrackFileRetaggedEvent>()), Times.Once());
         }
 
+        private TrackFile GivenFileWithGenresAndLabel(string filename)
+        {
+            GivenFileCopy(filename);
+            _testTags.Publisher = "File Label";
+            _testTags.Write(_copiedFile);
+
+            // The populated track file has no genres and no label in Lidarr
+            var file = GivenPopulatedTrackfile(0);
+            file.Path = _copiedFile;
+            return file;
+        }
+
+        [TestCase("nin.mp3")]
+        [TestCase("nin.flac")]
+        public void write_tags_should_keep_the_files_genres_and_label_lidarr_has_none_for(string filename)
+        {
+            var file = GivenFileWithGenresAndLabel(filename);
+
+            Subject.WriteTags(file, false, true);
+
+            var tag = Subject.ReadAudioTag(file.Path);
+            tag.Genres.Should().Equal("Genre1", "Genre2");
+            tag.Publisher.Should().Be("File Label");
+            tag.Album.Should().Be(file.Tracks.Value[0].AlbumRelease.Value.Album.Value.Title);
+        }
+
+        [TestCase("nin.mp3")]
+        [TestCase("nin.flac")]
+        public void write_tags_should_clear_genres_and_label_lidarr_has_none_for_when_scrubbing(string filename)
+        {
+            _taggingProfile.ScrubAudioTags = true;
+            var file = GivenFileWithGenresAndLabel(filename);
+
+            Subject.WriteTags(file, false, true);
+
+            var tag = Subject.ReadAudioTag(file.Path);
+            tag.Genres.Should().BeEmpty();
+            tag.Publisher.Should().BeNullOrEmpty();
+        }
+
+        [TestCase("nin.mp3")]
+        [TestCase("nin.flac")]
+        public void write_tags_should_replace_the_files_genres_and_label_with_lidarrs(string filename)
+        {
+            var file = GivenFileWithGenresAndLabel(filename);
+            var release = file.Tracks.Value[0].AlbumRelease.Value;
+            release.Album.Value.Genres = new List<string> { "Lidarr Genre" };
+            release.Label = new List<string> { "Lidarr Label" };
+
+            Subject.WriteTags(file, false, true);
+
+            var tag = Subject.ReadAudioTag(file.Path);
+            tag.Genres.Should().Equal("Lidarr Genre");
+            tag.Publisher.Should().Be("Lidarr Label");
+        }
+
+        [TestCase("nin.mp3")]
+        public void retag_preview_should_not_list_genres_or_label_lidarr_has_none_for(string filename)
+        {
+            var file = GivenFileWithGenresAndLabel(filename);
+            file.Album = file.Tracks.Value[0].AlbumRelease.Value.Album.Value;
+
+            Mocker.GetMock<IMediaFileService>()
+                .Setup(x => x.GetFilesByAlbum(It.IsAny<int>()))
+                .Returns(new List<TrackFile> { file });
+
+            var preview = Subject.GetRetagPreviewsByAlbum(1).Single();
+
+            preview.Changes.Should().ContainKey("Album");
+            preview.Changes.Should().NotContainKey("Genres");
+            preview.Changes.Should().NotContainKey("Label");
+        }
+
         [TestCase("nin.mp3")]
         public void write_tags_should_not_write_when_no_profile_matches(string filename)
         {

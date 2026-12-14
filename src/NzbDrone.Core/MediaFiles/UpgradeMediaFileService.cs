@@ -2,6 +2,7 @@ using System.Linq;
 using NLog;
 using NzbDrone.Common.Disk;
 using NzbDrone.Common.Extensions;
+using NzbDrone.Core.Datastore;
 using NzbDrone.Core.MediaFiles.TrackImport;
 using NzbDrone.Core.Parser.Model;
 
@@ -60,6 +61,13 @@ namespace NzbDrone.Core.MediaFiles
                 var trackFilePath = file.Path;
                 var subfolder = rootFolder.GetRelativePath(_diskProvider.GetParentFolder(trackFilePath));
 
+                // An import that replaces the album has already removed its files; it still reports them as upgraded
+                if (!IsStored(file))
+                {
+                    moveFileResult.OldFiles.Add(file);
+                    continue;
+                }
+
                 if (_diskProvider.FileExists(trackFilePath))
                 {
                     _logger.Debug("Removing existing track file: {0}", file);
@@ -86,6 +94,19 @@ namespace NzbDrone.Core.MediaFiles
             _audioTagService.WriteTags(trackFile, true);
 
             return moveFileResult;
+        }
+
+        private bool IsStored(TrackFile file)
+        {
+            try
+            {
+                _mediaFileService.Get(file.Id);
+                return true;
+            }
+            catch (ModelNotFoundException)
+            {
+                return false;
+            }
         }
     }
 }

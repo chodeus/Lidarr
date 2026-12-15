@@ -446,6 +446,29 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
         }
 
         [Test]
+        public void write_tags_should_not_report_a_retag_when_the_save_fails()
+        {
+            GivenFileCopy("nin.flac");
+
+            var file = GivenPopulatedTrackfile(0);
+            file.Path = _copiedFile;
+            file.Size = 1;
+            var before = File.ReadAllBytes(_copiedFile);
+
+            // A reader holding the file open makes the save fail
+            using (new FileStream(_copiedFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                Subject.WriteTags(file, false, true);
+            }
+
+            File.ReadAllBytes(_copiedFile).Should().Equal(before);
+            file.Size.Should().Be(before.Length);
+            Mocker.GetMock<IEventAggregator>()
+                .Verify(v => v.PublishEvent(It.IsAny<TrackFileRetaggedEvent>()), Times.Never());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
         public void should_write_id3v2_genres_as_ordered_text_on_the_first_write()
         {
             GivenFileCopy("nin.mp3");

@@ -276,7 +276,12 @@ namespace NzbDrone.Core.MediaFiles
 
             _logger.Debug($"Writing tags for {trackfile}");
 
-            newTags.Write(path);
+            if (!newTags.TryWrite(path))
+            {
+                // A failed save can still have changed the file: a scrub ran, or the save stopped part way
+                UpdateTrackfileSizeAndModified(trackfile, path);
+                return;
+            }
 
             UpdateTrackfileSizeAndModified(trackfile, path);
 

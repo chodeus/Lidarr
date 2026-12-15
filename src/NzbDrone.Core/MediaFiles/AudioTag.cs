@@ -314,7 +314,13 @@ namespace NzbDrone.Core.MediaFiles
             return null;
         }
 
+        // Plugins built against Lidarr may call Write: keep it beside TryWrite
         public void Write(string path)
+        {
+            TryWrite(path);
+        }
+
+        public bool TryWrite(string path)
         {
             Logger.Debug($"Starting tag write for {path}");
 
@@ -426,6 +432,8 @@ namespace NzbDrone.Core.MediaFiles
                 }
 
                 file.Save();
+
+                return true;
             }
             catch (CorruptFileException ex)
             {
@@ -443,6 +451,8 @@ namespace NzbDrone.Core.MediaFiles
             {
                 file?.Dispose();
             }
+
+            return false;
         }
 
         public Dictionary<string, Tuple<string, string>> Diff(AudioTag other)

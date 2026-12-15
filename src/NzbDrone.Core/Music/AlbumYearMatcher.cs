@@ -65,7 +65,8 @@ namespace NzbDrone.Core.Music
                 var releases = album.AlbumReleases.Value;
                 if (releases != null && releases.Any())
                 {
-                    foreach (var release in releases.Where(r => IsEligible(album, r)).OrderByDescending(r => HasDate(r.ReleaseDate)))
+                    // An undated release would match any year
+                    foreach (var release in releases.Where(r => IsEligible(album, r) && HasDate(r.ReleaseDate)))
                     {
                         var releaseResult = Match(release.ReleaseDate, parsedYear);
                         if (releaseResult.IsMatch &&

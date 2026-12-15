@@ -31,9 +31,7 @@ namespace NzbDrone.Core.Test.MusicTests
             AlbumYearMatcher.IsReleasedInYear(Subject.Get(album.Id), 2008).Should().BeTrue();
         }
 
-        [TestCase(2018, true)]
-        [TestCase(2014, false)]
-        public void should_match_a_year_far_from_the_album_by_its_stored_releases(int year, bool matches)
+        private Album GivenAlbumFrom1981WithRelease(DateTime? releaseDate)
         {
             var album = Db.Insert(Builder<Album>.CreateNew()
                 .With(a => a.Id = 0)
@@ -46,11 +44,29 @@ namespace NzbDrone.Core.Test.MusicTests
                 .With(r => r.Id = 0)
                 .With(r => r.AlbumId = album.Id)
                 .With(r => r.ForeignReleaseId = Guid.NewGuid().ToString())
-                .With(r => r.ReleaseDate = new DateTime(2018, 6, 1))
+                .With(r => r.ReleaseDate = releaseDate)
                 .With(r => r.Monitored = true)
                 .Build());
 
-            new AlbumYearMatcher().Match(Subject.Get(album.Id), year).IsMatch.Should().Be(matches);
+            return Subject.Get(album.Id);
+        }
+
+        [TestCase(2018, true)]
+        [TestCase(2014, false)]
+        public void should_match_a_year_far_from_the_album_by_its_stored_releases(int year, bool matches)
+        {
+            var album = GivenAlbumFrom1981WithRelease(new DateTime(2018, 6, 1));
+
+            new AlbumYearMatcher().Match(album, year).IsMatch.Should().Be(matches);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void should_not_match_a_year_far_from_the_album_by_an_undated_stored_release(bool yearOne)
+        {
+            var album = GivenAlbumFrom1981WithRelease(yearOne ? new DateTime(1, 1, 1) : null);
+
+            new AlbumYearMatcher().Match(album, 2018).IsMatch.Should().BeFalse();
         }
     }
 }

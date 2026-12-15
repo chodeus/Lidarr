@@ -59,8 +59,8 @@ namespace NzbDrone.Core.Music
                 return primaryResult;
             }
 
-            // Check album releases for remasters/editions with different years
-            if (album.AlbumReleases != null && album.AlbumReleases.IsLoaded)
+            // Check album releases for remasters/editions with different years; read stored ones only when they decide the match
+            if (album.AlbumReleases != null && (album.AlbumReleases.IsLoaded || !primaryResult.IsMatch))
             {
                 var releases = album.AlbumReleases.Value;
                 if (releases != null && releases.Any())

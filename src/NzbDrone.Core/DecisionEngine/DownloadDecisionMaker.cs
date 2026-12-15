@@ -99,6 +99,14 @@ namespace NzbDrone.Core.DecisionEngine
                             if (parsedAlbumInfoWithCriteria != null && parsedAlbumInfoWithCriteria.ArtistName.IsNotNullOrWhiteSpace())
                             {
                                 remoteAlbum = _parsingService.Map(parsedAlbumInfoWithCriteria, searchCriteria);
+
+                                // The criteria pattern reads no year: add the release's after the lookup so it can't change the album, unless the title holds it
+                                var releaseYear = parsedAlbumInfo.ReleaseYear;
+
+                                if (releaseYear.HasValue && !parsedAlbumInfoWithCriteria.AlbumTitle.Contains(releaseYear.Value.ToString()))
+                                {
+                                    remoteAlbum.ParsedAlbumInfo.ReleaseYear = releaseYear;
+                                }
                             }
                         }
 

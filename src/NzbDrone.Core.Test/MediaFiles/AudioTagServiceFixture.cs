@@ -465,5 +465,95 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
 
             Subject.ReadAudioTag(_copiedFile).Genres.Should().Equal("Rock", "Alternative Rock", "Blues");
         }
+
+        private void GivenXiphField(string key, string value)
+        {
+            using (var file = TagLib.File.Create(_copiedFile))
+            {
+                ((TagLib.Ogg.XiphComment)file.GetTag(TagLib.TagTypes.Xiph)).SetField(key, value);
+                file.Save();
+            }
+        }
+
+        private string[] ReadXiphField(string key)
+        {
+            using (var file = TagLib.File.Create(_copiedFile))
+            {
+                return ((TagLib.Ogg.XiphComment)file.GetTag(TagLib.TagTypes.Xiph)).GetField(key);
+            }
+        }
+
+        private TrackFile GivenSyncedTrackfileWithStaleAlias()
+        {
+            GivenFileCopy("nin.flac");
+
+            var file = GivenPopulatedTrackfile(0);
+            file.Path = _copiedFile;
+            file.Album = file.Tracks.Value[0].AlbumRelease.Value.Album.Value;
+            file.Artist.Value.Name = "Afrojack";
+
+            Subject.WriteTags(file, false, true);
+            GivenXiphField("ALBUM_ARTIST", "Afrojack feat. Eva Simons");
+
+            return file;
+        }
+
+        [TestCase("nin.flac")]
+        [TestCase("nin.opus")]
+        public void should_write_album_artist_to_the_aliases_the_file_has(string filename)
+        {
+            GivenFileCopy(filename);
+            GivenXiphField("ALBUM ARTIST", "Afrojack feat. Eva Simons");
+            GivenXiphField("ALBUM_ARTIST", "Afrojack feat. Eva Simons");
+
+            _testTags.Write(_copiedFile);
+
+            ReadXiphField("ALBUMARTIST").Should().Equal("방탄소년단");
+            ReadXiphField("ALBUM ARTIST").Should().Equal("방탄소년단");
+            ReadXiphField("ALBUM_ARTIST").Should().Equal("방탄소년단");
+        }
+
+        [TestCase("nin.flac")]
+        [TestCase("nin.opus")]
+        public void should_not_add_album_artist_aliases(string filename)
+        {
+            GivenFileCopy(filename);
+
+            _testTags.Write(_copiedFile);
+
+            ReadXiphField("ALBUMARTIST").Should().Equal("방탄소년단");
+            ReadXiphField("ALBUM ARTIST").Should().BeEmpty();
+            ReadXiphField("ALBUM_ARTIST").Should().BeEmpty();
+        }
+
+        [Test]
+        public void retag_preview_should_show_a_stale_album_artist_alias()
+        {
+            var file = GivenSyncedTrackfileWithStaleAlias();
+
+            Mocker.GetMock<IMediaFileService>()
+                .Setup(x => x.GetFilesByAlbum(file.Album.Value.Id))
+                .Returns(new List<TrackFile> { file });
+
+            var preview = Subject.GetRetagPreviewsByAlbum(file.Album.Value.Id).Single();
+
+            preview.Changes.Keys.Should().Equal("Album Artist");
+            preview.Changes["Album Artist"].Should().Be(Tuple.Create("Afrojack feat. Eva Simons", "Afrojack"));
+        }
+
+        [Test]
+        public void write_tags_should_update_a_stale_album_artist_alias_once()
+        {
+            var file = GivenSyncedTrackfileWithStaleAlias();
+
+            Subject.WriteTags(file, false, true);
+
+            ReadXiphField("ALBUM_ARTIST").Should().Equal("Afrojack");
+
+            Subject.WriteTags(file, false, true);
+
+            Mocker.GetMock<IEventAggregator>()
+                .Verify(v => v.PublishEvent(It.IsAny<TrackFileRetaggedEvent>()), Times.Exactly(2));
+        }
     }
 }

@@ -18,6 +18,11 @@ namespace NzbDrone.Core.MediaFiles
     {
         private static readonly Logger Logger = NzbDroneLogger.GetLogger(typeof(AudioTag));
 
+        // Album artist fields other taggers write; players such as Plex read them, so Write's Xiph branch updates any present
+        private static readonly string[] XiphAlbumArtistAliases = { "ALBUM ARTIST", "ALBUM_ARTIST" };
+
+        private List<string[]> _albumArtistAliases = new List<string[]>();
+
         public string Title { get; set; }
         public string[] Performers { get; set; }
         public string[] AlbumArtists { get; set; }
@@ -116,6 +121,7 @@ namespace NzbDrone.Core.MediaFiles
                     OriginalReleaseDate = DateTime.TryParse(flactag.GetField("ORIGINALDATE").ExclusiveOrDefault(), out tempDate) ? tempDate : default(DateTime?);
                     Publisher = flactag.GetField("LABEL").ExclusiveOrDefault();
                     MusicBrainzAlbumComment = flactag.GetField("MUSICBRAINZ_ALBUMCOMMENT").ExclusiveOrDefault();
+                    _albumArtistAliases = XiphAlbumArtistAliases.Select(flactag.GetField).Where(x => x.Length > 0).ToList();
 
                     // If we haven't managed to read status/type, try the alternate mapping
                     if (MusicBrainzReleaseStatus.IsNullOrWhiteSpace())
@@ -391,6 +397,11 @@ namespace NzbDrone.Core.MediaFiles
                     // Add the alternate mappings used by picard (we write both)
                     flactag.SetField("RELEASESTATUS", MusicBrainzReleaseStatus);
                     flactag.SetField("RELEASETYPE", MusicBrainzReleaseType);
+
+                    foreach (var alias in XiphAlbumArtistAliases.Where(x => flactag.GetField(x).Length > 0))
+                    {
+                        flactag.SetField(alias, AlbumArtists);
+                    }
                 }
                 else if (file.TagTypes.HasFlag(TagTypes.Ape))
                 {
@@ -472,9 +483,13 @@ namespace NzbDrone.Core.MediaFiles
                 output.Add("Album", Tuple.Create(Album, other.Album));
             }
 
-            if (!AlbumArtists.SequenceEqual(other.AlbumArtists))
+            var oldArtists = AlbumArtists.SequenceEqual(other.AlbumArtists)
+                ? _albumArtistAliases.FirstOrDefault(x => !x.SequenceEqual(other.AlbumArtists))
+                : AlbumArtists;
+
+            if (oldArtists != null)
             {
-                var oldValue = AlbumArtists.Any() ? string.Join(" / ", AlbumArtists) : null;
+                var oldValue = oldArtists.Any() ? string.Join(" / ", oldArtists) : null;
                 var newValue = other.AlbumArtists.Any() ? string.Join(" / ", other.AlbumArtists) : null;
 
                 output.Add("Album Artist", Tuple.Create(oldValue, newValue));

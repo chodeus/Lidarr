@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using NLog;
 using NzbDrone.Common.Disk;
@@ -172,6 +173,9 @@ namespace NzbDrone.Core.MediaFiles
 
             _logger.Info("Removing items older than {0} days from the recycling bin", cleanupDays);
 
+            var failed = new List<string>();
+            Exception firstError = null;
+
             foreach (var file in _diskProvider.GetFiles(_configService.RecycleBin, true))
             {
                 if (_diskProvider.FileGetLastWrite(file).AddDays(cleanupDays) > DateTime.UtcNow)
@@ -180,7 +184,21 @@ namespace NzbDrone.Core.MediaFiles
                     continue;
                 }
 
-                _diskProvider.DeleteFile(file);
+                try
+                {
+                    _diskProvider.DeleteFile(file);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _logger.Debug(ex, "Unable to delete {0} from the recycling bin", file);
+                    failed.Add(file);
+                    firstError ??= ex;
+                }
+            }
+
+            if (failed.Count > 0)
+            {
+                _logger.Warn(firstError, "Unable to delete {0} expired file(s) from the recycling bin, such as {1}", failed.Count, failed[0]);
             }
 
             _diskProvider.RemoveEmptySubfolders(_configService.RecycleBin);

@@ -1,10 +1,14 @@
 using System;
+using System.IO;
+using FluentAssertions;
 using Moq;
 using NUnit.Framework;
 using NzbDrone.Common.Disk;
 using NzbDrone.Core.Configuration;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Test.Framework;
+using NzbDrone.Test.Common;
+using NzbDrone.Test.Common.AutoMoq;
 
 namespace NzbDrone.Core.Test.ProviderTests.RecycleBinProviderTests
 {
@@ -90,6 +94,64 @@ namespace NzbDrone.Core.Test.ProviderTests.RecycleBinProviderTests
             Mocker.Resolve<RecycleBinProvider>().Cleanup();
 
             Mocker.GetMock<IDiskProvider>().Verify(v => v.DeleteFile(It.IsAny<string>()), Times.Never());
+        }
+
+        [Test]
+        public void should_delete_the_other_expired_files_when_one_cannot_be_deleted()
+        {
+            WithExpired();
+            Mocker.GetMock<IDiskProvider>().Setup(s => s.DeleteFile(@"C:\Test\RecycleBin\File1.avi"))
+                                            .Throws(new UnauthorizedAccessException());
+
+            Mocker.Resolve<RecycleBinProvider>().Cleanup();
+
+            Mocker.GetMock<IDiskProvider>().Verify(v => v.DeleteFile(@"C:\Test\RecycleBin\File2.mkv"), Times.Once());
+            Mocker.GetMock<IDiskProvider>().Verify(v => v.RemoveEmptySubfolders(RecycleBin), Times.Once());
+            ExceptionVerification.ExpectedWarns(1);
+        }
+
+        [Test]
+        public void should_skip_a_file_the_disk_refuses_to_delete()
+        {
+            PosixOnly();
+
+            if (Environment.UserName == "root")
+            {
+                Assert.Inconclusive("Need non-root user to test write permissions.");
+            }
+
+            var bin = Path.Combine(TempFolder, "RecycleBin");
+            var locked = Path.Combine(bin, "Locked");
+            var stuck = Path.Combine(locked, "File1.flac");
+            var other = Path.Combine(bin, "File2.flac");
+            var empty = Path.Combine(bin, "Empty");
+
+            Directory.CreateDirectory(locked);
+            Directory.CreateDirectory(empty);
+
+            foreach (var path in new[] { stuck, other })
+            {
+                File.WriteAllText(path, "audio");
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-10));
+            }
+
+            Mocker.GetMock<IConfigService>().SetupGet(s => s.RecycleBin).Returns(bin);
+            Mocker.SetConstant(Mocker.Resolve<IDiskProvider>(FileSystemType.Actual));
+            File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+            try
+            {
+                Mocker.Resolve<RecycleBinProvider>().Cleanup();
+            }
+            finally
+            {
+                File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            File.Exists(stuck).Should().BeTrue();
+            File.Exists(other).Should().BeFalse();
+            Directory.Exists(empty).Should().BeFalse();
+            ExceptionVerification.ExpectedWarns(1);
         }
     }
 }

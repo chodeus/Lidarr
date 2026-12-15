@@ -490,10 +490,10 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
             var file = GivenPopulatedTrackfile(0);
             file.Path = _copiedFile;
             file.Album = file.Tracks.Value[0].AlbumRelease.Value.Album.Value;
-            file.Artist.Value.Name = "Afrojack";
+            file.Artist.Value.Name = "Artist A";
 
             Subject.WriteTags(file, false, true);
-            GivenXiphField("ALBUM_ARTIST", "Afrojack feat. Eva Simons");
+            GivenXiphField("ALBUM_ARTIST", "Artist A feat. Guest B");
 
             return file;
         }
@@ -503,14 +503,15 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
         public void should_write_album_artist_to_the_aliases_the_file_has(string filename)
         {
             GivenFileCopy(filename);
-            GivenXiphField("ALBUM ARTIST", "Afrojack feat. Eva Simons");
-            GivenXiphField("ALBUM_ARTIST", "Afrojack feat. Eva Simons");
+            GivenXiphField("ALBUM ARTIST", "Artist A feat. Guest B");
+            GivenXiphField("ALBUM_ARTIST", "Artist A feat. Guest B");
+            _testTags.AlbumArtists = new[] { "Artist A" };
 
             _testTags.Write(_copiedFile);
 
-            ReadXiphField("ALBUMARTIST").Should().Equal("방탄소년단");
-            ReadXiphField("ALBUM ARTIST").Should().Equal("방탄소년단");
-            ReadXiphField("ALBUM_ARTIST").Should().Equal("방탄소년단");
+            ReadXiphField("ALBUMARTIST").Should().Equal("Artist A");
+            ReadXiphField("ALBUM ARTIST").Should().Equal("Artist A");
+            ReadXiphField("ALBUM_ARTIST").Should().Equal("Artist A");
         }
 
         [TestCase("nin.flac")]
@@ -518,10 +519,11 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
         public void should_not_add_album_artist_aliases(string filename)
         {
             GivenFileCopy(filename);
+            _testTags.AlbumArtists = new[] { "Artist A" };
 
             _testTags.Write(_copiedFile);
 
-            ReadXiphField("ALBUMARTIST").Should().Equal("방탄소년단");
+            ReadXiphField("ALBUMARTIST").Should().Equal("Artist A");
             ReadXiphField("ALBUM ARTIST").Should().BeEmpty();
             ReadXiphField("ALBUM_ARTIST").Should().BeEmpty();
         }
@@ -538,7 +540,7 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
             var preview = Subject.GetRetagPreviewsByAlbum(file.Album.Value.Id).Single();
 
             preview.Changes.Keys.Should().Equal("Album Artist");
-            preview.Changes["Album Artist"].Should().Be(Tuple.Create("Afrojack feat. Eva Simons", "Afrojack"));
+            preview.Changes["Album Artist"].Should().Be(Tuple.Create("Artist A feat. Guest B", "Artist A"));
         }
 
         [Test]
@@ -548,7 +550,7 @@ namespace NzbDrone.Core.Test.MediaFiles.AudioTagServiceFixture
 
             Subject.WriteTags(file, false, true);
 
-            ReadXiphField("ALBUM_ARTIST").Should().Equal("Afrojack");
+            ReadXiphField("ALBUM_ARTIST").Should().Equal("Artist A");
 
             Subject.WriteTags(file, false, true);
 

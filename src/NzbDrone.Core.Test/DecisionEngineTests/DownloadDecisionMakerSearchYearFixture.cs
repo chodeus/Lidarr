@@ -138,5 +138,14 @@ namespace NzbDrone.Core.Test.DecisionEngineTests
 
             decision.Approved.Should().BeTrue();
         }
+
+        [Test]
+        public void should_check_the_year_when_the_album_title_holds_its_digits_inside_a_longer_number()
+        {
+            var decision = SearchFor(GivenAlbum("Album Title 20260", new DateTime(2016, 5, 1)), "Artist A & Guest B - Album Title 20260 (2026) [Single] [FLAC Lossless / WEB]");
+
+            decision.Approved.Should().BeFalse();
+            decision.Rejections.Select(r => r.Reason).Should().ContainSingle(r => r.StartsWith("Release year 2026 does not match album year 2016"));
+        }
     }
 }

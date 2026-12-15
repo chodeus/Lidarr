@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using NLog;
 using NzbDrone.Common.Extensions;
 using NzbDrone.Common.Instrumentation.Extensions;
@@ -103,7 +104,7 @@ namespace NzbDrone.Core.DecisionEngine
                                 // The criteria pattern reads no year: add the release's after the lookup so it can't change the album, unless the title holds it
                                 var releaseYear = parsedAlbumInfo.ReleaseYear;
 
-                                if (releaseYear.HasValue && !parsedAlbumInfoWithCriteria.AlbumTitle.Contains(releaseYear.Value.ToString()))
+                                if (releaseYear.HasValue && !Regex.IsMatch(parsedAlbumInfoWithCriteria.AlbumTitle, $@"(?<!\d){releaseYear.Value}(?!\d)"))
                                 {
                                     remoteAlbum.ParsedAlbumInfo.ReleaseYear = releaseYear;
                                 }

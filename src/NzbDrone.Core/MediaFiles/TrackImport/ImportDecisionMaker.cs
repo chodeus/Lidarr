@@ -20,7 +20,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
     public interface IMakeImportDecision
     {
         List<ImportDecision<LocalTrack>> GetImportDecisions(List<IFileInfo> musicFiles, IdentificationOverrides idOverrides, ImportDecisionMakerInfo itemInfo, ImportDecisionMakerConfig config);
+    }
 
+    // Apart from IMakeImportDecision, which a plugin built against develop may implement
+    public interface ISetSavedOrGrabValues
+    {
         // A download's own files: one in the artist folder with a saved row keeps that row's title and flags, the rest take the grab's
         void SetSavedOrGrabValues(List<LocalTrack> localTracks, EntityHistory grab);
     }
@@ -53,7 +57,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
         public bool AddNewArtists { get; set; }
     }
 
-    public class ImportDecisionMaker : IMakeImportDecision
+    public class ImportDecisionMaker : IMakeImportDecision, ISetSavedOrGrabValues
     {
         private readonly IEnumerable<IImportDecisionEngineSpecification<LocalTrack>> _trackSpecifications;
         private readonly IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>> _albumSpecifications;

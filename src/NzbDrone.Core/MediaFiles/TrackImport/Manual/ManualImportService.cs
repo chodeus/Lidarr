@@ -49,6 +49,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
         private readonly IDownloadedTracksImportService _downloadedTracksImportService;
         private readonly IProvideImportItemService _provideImportItemService;
         private readonly IHistoryService _historyService;
+        private readonly ISetSavedOrGrabValues _grabValues;
         private readonly IEventAggregator _eventAggregator;
         private readonly Logger _logger;
 
@@ -70,7 +71,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                                    IProvideImportItemService provideImportItemService,
                                    IEventAggregator eventAggregator,
                                    Logger logger)
-            : this(diskProvider, parsingService, rootFolderService, diskScanService, importDecisionMaker, null, artistService, albumService, releaseService, trackService, audioTagService, importApprovedTracks, trackedDownloadService, downloadedTracksImportService, provideImportItemService, null, eventAggregator, logger)
+            : this(diskProvider, parsingService, rootFolderService, diskScanService, importDecisionMaker, null, artistService, albumService, releaseService, trackService, audioTagService, importApprovedTracks, trackedDownloadService, downloadedTracksImportService, provideImportItemService, null, null, eventAggregator, logger)
         {
         }
 
@@ -90,6 +91,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                                    IDownloadedTracksImportService downloadedTracksImportService,
                                    IProvideImportItemService provideImportItemService,
                                    IHistoryService historyService,
+                                   ISetSavedOrGrabValues grabValues,
                                    IEventAggregator eventAggregator,
                                    Logger logger)
         {
@@ -109,6 +111,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
             _downloadedTracksImportService = downloadedTracksImportService;
             _provideImportItemService = provideImportItemService;
             _historyService = historyService;
+            _grabValues = grabValues;
             _eventAggregator = eventAggregator;
             _logger = logger;
         }
@@ -478,7 +481,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                 }
 
                 var localTracks = albumImportDecisions.Select(x => x.Item).ToList();
-                _importDecisionMaker.SetSavedOrGrabValues(localTracks, grab);
+                _grabValues?.SetSavedOrGrabValues(localTracks, grab);
 
                 // The rows carry the flags the user confirmed, over the saved and grabbed ones
                 foreach (var (localTrack, file) in localTracks.Zip(importAlbumId))

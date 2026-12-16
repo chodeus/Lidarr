@@ -111,7 +111,10 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
 
             Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalTrack>>>(new List<IImportDecisionEngineSpecification<LocalTrack>>());
             Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>>>(new List<IImportDecisionEngineSpecification<LocalAlbumRelease>>());
-            Mocker.SetConstant<IMakeImportDecision>(Mocker.Resolve<ImportDecisionMaker>());
+
+            var decisionMaker = Mocker.Resolve<ImportDecisionMaker>();
+            Mocker.SetConstant<IMakeImportDecision>(decisionMaker);
+            Mocker.SetConstant<ISetSavedOrGrabValues>(decisionMaker);
         }
 
         private void GivenRealScoring()

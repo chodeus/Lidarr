@@ -30,6 +30,23 @@ namespace NzbDrone.App.Test
         [TestCase(typeof(IManualImportService), typeof(ManualImportService))]
         public void should_build_with_the_constructor_that_takes_history_and_the_track_scorer(Type service, Type implementation)
         {
+            var built = Build(service);
+
+            built.Should().BeOfType(implementation);
+            implementation.GetField("_historyService", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
+            implementation.GetField("_formatCalculator", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
+        }
+
+        [Test]
+        public void should_give_manual_import_the_decision_makers_grab_values()
+        {
+            var built = Build(typeof(IManualImportService));
+
+            typeof(ManualImportService).GetField("_grabValues", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().BeOfType<ImportDecisionMaker>();
+        }
+
+        private static object Build(Type service)
+        {
             var container = new Container(rules => rules.WithNzbDroneRules())
                 .AutoAddServices(AssemblyLoader.LoadBaseAssemblies())
                 .AddNzbDroneLogger()
@@ -45,11 +62,7 @@ namespace NzbDrone.App.Test
             container.RegisterInstance<IOptions<UpdateOptions>>(new Mock<IOptions<UpdateOptions>>().Object);
             container.RegisterInstance<IOptions<LogOptions>>(new Mock<IOptions<LogOptions>>().Object);
 
-            var built = container.GetServiceProvider().GetRequiredService(service);
-
-            built.Should().BeOfType(implementation);
-            implementation.GetField("_historyService", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
-            implementation.GetField("_formatCalculator", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(built).Should().NotBeNull();
+            return container.GetServiceProvider().GetRequiredService(service);
         }
     }
 }

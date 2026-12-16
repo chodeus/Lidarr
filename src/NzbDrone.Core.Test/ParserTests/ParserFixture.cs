@@ -407,6 +407,9 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist A - Artist A Hi-Res [FLAC 24bit]")]
         [TestCase("Artist_A_FLAC_Artist_A")]
         [TestCase("Artist_A-Artist_A_Deluxe_Edition-WEB-2019-GRP")]
+        [TestCase("Artist A Artist A M4A")]
+        [TestCase("Artist A M4A Artist A")]
+        [TestCase("Artist A - Artist A WEBFLAC")]
         public void should_not_mark_a_self_titled_album_named_on_its_own(string releaseTitle)
         {
             GivenSearchCriteria("Artist A", "Artist A");

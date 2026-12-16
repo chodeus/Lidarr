@@ -102,7 +102,7 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             });
         }
 
-        // The real decision maker gives each file its saved or grabbed title and flags; only the given files have a saved row
+        // The saved-or-grab precedence is the decision maker's rule, so it runs for real, not mocked; only the given files have a saved row
         private void GivenRealGrabValues(params TrackFile[] savedFiles)
         {
             Mocker.GetMock<IMediaFileService>()

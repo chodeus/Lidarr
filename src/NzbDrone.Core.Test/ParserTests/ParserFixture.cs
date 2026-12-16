@@ -381,6 +381,7 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist A - Artist A of Hearts [FLAC 16bit]")]
         [TestCase("Artist A - The_Artist_A_In_Waiting [FLAC 24bit]")]
         [TestCase("Artist A Zee - Artist A Zee (2019) [FLAC]")]
+        [TestCase("Artist_A-A_Tribute_To_Artist_A-WEB-2019-GRP")]
         public void should_mark_a_self_titled_album_named_only_inside_a_longer_title(string releaseTitle)
         {
             GivenSearchCriteria("Artist A", "Artist A");
@@ -404,6 +405,8 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist A - Artist A's Live Show - Artist A (2006)")]
         [TestCase("Artist A - Artist A LP [FLAC]")]
         [TestCase("Artist A - Artist A Hi-Res [FLAC 24bit]")]
+        [TestCase("Artist_A_FLAC_Artist_A")]
+        [TestCase("Artist_A-Artist_A_Deluxe_Edition-WEB-2019-GRP")]
         public void should_not_mark_a_self_titled_album_named_on_its_own(string releaseTitle)
         {
             GivenSearchCriteria("Artist A", "Artist A");
@@ -445,6 +448,7 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist A Remastered", "Artist A", false)]
         [TestCase("Artist A Expanded Edition", "Artist A", false)]
         [TestCase("Artist A SACD", "Artist A", false)]
+        [TestCase("Artist_A_Deluxe_Edition", "Artist A", false)]
         [TestCase("Artist A Live", "Artist A", true)]
         [TestCase("Back to the Album Title", "Album Title", false)]
         [TestCase("Artsit A (Deluxe Edition)", "Artist A", false)]

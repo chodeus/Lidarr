@@ -15,7 +15,7 @@ namespace NzbDrone.Core.Parser
     {
         // May sit next to a self-titled album's name, as in "Artist FLAC Artist" or "Artist - Artist EP"
         // Holds every codec QualityParser.CodecRegex reads without brackets
-        private const string BesideAlbumNameWords = @"(WEB)?FLAC(24)?|TR24|ALAC|MP[1-3]|AAC|M4[ABP]|MP4A|OGG|OGA|Vorbis|OPUS|WAV|PCM|WMA\d?|WavPack|WV|WEB|\d*CD\d*|Vinyl|Lossless|EP|\d*LP|SACD|Mono|Stereo|Hi[\W_]?Res";
+        private const string BesideAlbumNameWords = @"(WEB)?FLAC(24)?|TR24|ALAC|MP[1-3]|AAC|M4[ABP]|MP4A|OGG|OGA|Vorbis|OPUS|WAV|PCM|WMA\d?|WavPack|WV|WEB|\d*CD\d*|Vinyl|Lossless|EP|\d*LP|SACD|Mono|Stereo|Hi[\W_]?Res|kbps|kHz|bit";
 
         // May follow a self-titled album's name, as in "Artist - Artist Deluxe Edition"
         // Holds every edition word CommonTagRegex removes in brackets

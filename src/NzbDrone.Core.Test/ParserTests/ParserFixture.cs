@@ -413,6 +413,8 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist A - Artist A WEBFLAC")]
         [TestCase("Artist A MP3 320kbps Artist A FLAC")]
         [TestCase("Artist A 24bit Artist A")]
+        [TestCase("Artist A 24-bit Artist A")]
+        [TestCase("Artist A MP3 320 kbps Artist A")]
         public void should_not_mark_a_self_titled_album_named_on_its_own(string releaseTitle)
         {
             GivenSearchCriteria("Artist A", "Artist A");

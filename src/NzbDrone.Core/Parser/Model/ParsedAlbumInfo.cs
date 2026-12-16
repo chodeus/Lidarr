@@ -18,6 +18,9 @@ namespace NzbDrone.Core.Parser.Model
 
         // "Red (Taylor's Version): … Chapter" goes on after its groups, so the lookup leaves them out
         public bool AlbumTitleContinues { get; set; }
+
+        // The self-titled album it matched is named only inside a longer title, so the title may name another release
+        public bool AlbumInLongerTitle { get; set; }
         public string ArtistName { get; set; }
         public string AlbumType { get; set; }
         public ArtistTitleInfo ArtistTitleInfo { get; set; }

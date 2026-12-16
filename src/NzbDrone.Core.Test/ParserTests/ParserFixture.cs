@@ -373,5 +373,100 @@ namespace NzbDrone.Core.Test.ParserTests
             parseResult.ArtistName.Should().Be("Michael Buble");
             parseResult.AlbumTitle.Should().Be("Christmas");
         }
+
+        [TestCase("Artist A - 1975-02-12: Artist A's Live Show: Some Hall (2006) [Bootleg] [FLAC Lossless / DVD]")]
+        [TestCase("Artist A performed by Other Act - Lullaby Renditions of Artist A (2006) [Album] [FLAC Lossless / CD]")]
+        [TestCase("Artist A - A Tribute To Artist A [FLAC 16bit]")]
+        [TestCase("Artist A - Back to the Artist A - 2013 [FLAC 16bit]")]
+        [TestCase("Artist A - Artist A of Hearts [FLAC 16bit]")]
+        [TestCase("Artist A - The_Artist_A_In_Waiting [FLAC 24bit]")]
+        [TestCase("Artist A Zee - Artist A Zee (2019) [FLAC]")]
+        public void should_mark_a_self_titled_album_named_only_inside_a_longer_title(string releaseTitle)
+        {
+            GivenSearchCriteria("Artist A", "Artist A");
+
+            var parseResult = Parser.Parser.ParseAlbumTitleWithSearchCriteria(releaseTitle, _artist, _albums);
+
+            parseResult.AlbumTitle.Should().Be("Artist A");
+            parseResult.AlbumInLongerTitle.Should().BeTrue();
+        }
+
+        [TestCase("Artist A - Artist A FLAC")]
+        [TestCase("Artist A Artist A FLAC")]
+        [TestCase("Artist A FLAC Artist A")]
+        [TestCase("Artist.A-FLAC-Artist.A")]
+        [TestCase("Artist A [2004] Artist A (EP) MP3 320kbps")]
+        [TestCase("Artist A - Album - 2017 - Artist A FLAC 16bit")]
+        [TestCase("Artist A - Artist A EP - 2009 [FLAC 16bit]")]
+        [TestCase("Artist A - Artist A+remastered [FLAC 24bit]")]
+        [TestCase("Artist A - Artist A's Live Show - Artist A (2006)")]
+        [TestCase("Artist A - Artist A LP [FLAC]")]
+        [TestCase("Artist A - Artist A Hi-Res [FLAC 24bit]")]
+        public void should_not_mark_a_self_titled_album_named_on_its_own(string releaseTitle)
+        {
+            GivenSearchCriteria("Artist A", "Artist A");
+
+            var parseResult = Parser.Parser.ParseAlbumTitleWithSearchCriteria(releaseTitle, _artist, _albums);
+
+            parseResult.AlbumTitle.Should().Be("Artist A");
+            parseResult.AlbumInLongerTitle.Should().BeFalse();
+        }
+
+        [Test]
+        public void should_not_mark_an_album_not_named_after_the_artist()
+        {
+            GivenSearchCriteria("Artist A", "Live");
+
+            var parseResult = Parser.Parser.ParseAlbumTitleWithSearchCriteria("Artist A - Live at Some Hall [FLAC]", _artist, _albums);
+
+            parseResult.AlbumTitle.Should().Be("Live");
+            parseResult.AlbumInLongerTitle.Should().BeFalse();
+        }
+
+        [Test]
+        public void should_not_mark_another_searched_album_beside_a_self_titled_one()
+        {
+            GivenSearchCriteria("Artist A", "Artist A");
+            GivenSearchCriteria("Artist A", "Album Title");
+
+            var parseResult = Parser.Parser.ParseAlbumTitleWithSearchCriteria("Artist A - Album Title [FLAC]", _artist, _albums);
+
+            parseResult.AlbumTitle.Should().Be("Album Title");
+            parseResult.AlbumInLongerTitle.Should().BeFalse();
+        }
+
+        [TestCase("Back to the Artist A", "Artist A", true)]
+        [TestCase("Artist A of Hearts", "Artist A", true)]
+        [TestCase("Artist A (Deluxe Edition)", "Artist A", false)]
+        [TestCase("Artist A EP", "Artist A", false)]
+        [TestCase("Artist A Deluxe Edition", "Artist A", false)]
+        [TestCase("Artist A Remastered", "Artist A", false)]
+        [TestCase("Artist A Expanded Edition", "Artist A", false)]
+        [TestCase("Artist A SACD", "Artist A", false)]
+        [TestCase("Artist A Live", "Artist A", true)]
+        [TestCase("Back to the Album Title", "Album Title", false)]
+        [TestCase("Artsit A (Deluxe Edition)", "Artist A", false)]
+        public void should_find_a_self_titled_album_in_a_longer_album_title(string albumTitle, string matchedAlbum, bool inLongerTitle)
+        {
+            Parser.Parser.InLongerTitle(albumTitle, matchedAlbum, "Artist A").Should().Be(inLongerTitle);
+        }
+
+        [TestCase("Ärtist A (Deluxe Edition)", false)]
+        [TestCase("Back to the Ärtist A", true)]
+        public void should_find_an_accented_self_titled_album_in_a_longer_album_title(string albumTitle, bool inLongerTitle)
+        {
+            Parser.Parser.InLongerTitle(albumTitle, "Ärtist A", "Ärtist A").Should().Be(inLongerTitle);
+        }
+
+        [TestCase("Artist A - 1975-02-12: Artist A Live (2006) [Bootleg] [5.1 Mix 2006]", 2006)]
+        [TestCase("Artist A - Album Title [2004]", 2004)]
+        [TestCase("Artist A - Album Title (2004) {2004}", 2004)]
+        [TestCase("Artist A - Album Title (1080) (2004)", 2004)]
+        [TestCase("Artist A - Album Title (2004) [2010]", null)]
+        [TestCase("Artist A - Album Title 2004", null)]
+        public void should_parse_a_lone_bracketed_year(string title, int? year)
+        {
+            Parser.Parser.ParseBracketedYear(title).Should().Be(year);
+        }
     }
 }

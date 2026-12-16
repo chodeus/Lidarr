@@ -161,6 +161,12 @@ namespace NzbDrone.Core.Parser
                 var yearInfo = releaseYear.HasValue ? $" ({releaseYear.Value})" : string.Empty;
                 _logger.Debug("Trying inexact album match for {0}{1}", parsedAlbumInfo.AlbumTitle, yearInfo);
                 albumInfo = _albumService.FindByTitleAndYearInexact(artist.ArtistMetadataId, parsedAlbumInfo.AlbumTitle, releaseYear);
+
+                // The inexact match takes a title that contains the album's, as "Back to the Artist" contains "Artist"
+                if (albumInfo != null && Parser.InLongerTitle(parsedAlbumInfo.AlbumTitle, albumInfo.Title, artist.Name))
+                {
+                    parsedAlbumInfo.AlbumInLongerTitle = true;
+                }
             }
 
             if (albumInfo != null)

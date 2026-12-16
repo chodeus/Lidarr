@@ -13,6 +13,12 @@ namespace NzbDrone.Core.Parser
 {
     public static class Parser
     {
+        // May sit next to a self-titled album's name, as in "Artist FLAC Artist" or "Artist - Artist EP"
+        private const string BesideAlbumNameWords = @"FLAC|ALAC|MP3|AAC|OGG|OPUS|WAV|WEB|CD\d*|Vinyl|Lossless|EP|LP|SACD|Mono|Stereo|Hi[\W_]?Res";
+
+        // May follow a self-titled album's name, as in "Artist - Artist Deluxe Edition"
+        private const string AfterAlbumNameWords = BesideAlbumNameWords + @"|Deluxe|Limited|Special|Bonus|Promo|Clean|Album|Version|Remaster(ed)?|Edition|Expanded|Reissue|Anniversary";
+
         private static readonly Logger Logger = NzbDroneLogger.GetLogger(typeof(Parser));
 
         private static readonly Regex[] ReportMusicTitleRegex = new[]
@@ -200,6 +206,8 @@ namespace NzbDrone.Core.Parser
                                                                 string.Empty,
                                                                 RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
+        private static readonly Regex BracketedYearRegex = new Regex(@"[(\[{](?<releaseyear>\d{4})[)\]}]", RegexOptions.Compiled);
+
         private static readonly Regex ReleaseGroupRegex = new Regex(@"-(?<releasegroup>[a-z0-9]+(?!.+?(?:MP3|ALAC|FLAC|WEB)))(?<!.*?MP3|ALAC|FLAC|WEB)(?:\b|[-._ ]|$)|[-._ ]\[(?<releasegroup>[a-z0-9]+)\]$",
                                                                 RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -382,8 +390,8 @@ namespace NzbDrone.Core.Parser
 
                 simpleTitle = CleanTorrentSuffixRegex.Replace(simpleTitle);
 
-                var escapedArtist = Regex.Escape(artistName.RemoveAccent()).Replace(@"\ ", @"[\W_]");
-                var escapedAlbums = string.Join("|", album.Select(s => Regex.Escape(s.Title.RemoveAccent())).ToList()).Replace(@"\ ", @"[\W_]");
+                var escapedArtist = EscapeSearchName(artistName);
+                var escapedAlbums = string.Join("|", album.Select(s => EscapeSearchName(s.Title)));
 
                 var releaseRegex = new Regex(@"^(\W*|\b)(?<artist>" + escapedArtist + @")(\W*|\b).*(\W*|\b)(?<album>" + escapedAlbums + @")(\W*|\b)", RegexOptions.IgnoreCase);
 
@@ -399,6 +407,8 @@ namespace NzbDrone.Core.Parser
                         {
                             result.Quality = QualityParser.ParseQuality(title, null, 0);
                             Logger.Debug("Quality parsed: {0}", result.Quality);
+
+                            result.AlbumInLongerTitle = InLongerTitle(simpleTitle.Substring(match[0].Groups["artist"].Index + match[0].Groups["artist"].Length), result.AlbumTitle, artistName);
 
                             result.ReleaseGroup = ParseReleaseGroup(releaseTitle);
 
@@ -818,6 +828,42 @@ namespace NzbDrone.Core.Parser
             }
 
             return null;
+        }
+
+        // A lone bracketed year dates a title the parser can't read; two different ones date nothing
+        public static int? ParseBracketedYear(string title)
+        {
+            var years = BracketedYearRegex.Matches(title)
+                .Select(m => ExtractYear(m.Groups["releaseyear"]).Year)
+                .Where(y => y.HasValue)
+                .Distinct()
+                .ToList();
+
+            return years.Count == 1 ? years[0] : null;
+        }
+
+        private static string EscapeSearchName(string name)
+        {
+            return Regex.Escape(name.RemoveAccent()).Replace(@"\ ", @"[\W_]");
+        }
+
+        // A self-titled album's name found only inside a phrase ("A Tribute To Artist", "Artist's Live Show") names another release
+        public static bool InLongerTitle(string text, string albumTitle, string artistName)
+        {
+            if (albumTitle.CleanArtistName() != artistName.CleanArtistName())
+            {
+                return false;
+            }
+
+            var name = EscapeSearchName(albumTitle);
+            var alone = new Regex(@"(?<=^[\W_]*|[^\p{L}\s_.][\s_.]*|\b(?:" + BesideAlbumNameWords + @")[\s_.]+)" + name +
+                                  @"(?![\s_.'’ʼ]*(?!(?:" + AfterAlbumNameWords + @")\b)\p{L})",
+                                  RegexOptions.IgnoreCase);
+
+            text = text.RemoveAccent();
+
+            // A misspelt name the inexact match accepted is not a longer title
+            return Regex.IsMatch(text, name, RegexOptions.IgnoreCase) && !alone.IsMatch(text);
         }
 
         private static (int? Year, YearMatchConfidence Confidence) ExtractYear(Group yearGroup)

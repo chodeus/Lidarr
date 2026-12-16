@@ -74,8 +74,9 @@ namespace NzbDrone.Core.DecisionEngine
                 try
                 {
                     var parsedAlbumInfo = Parser.Parser.ParseAlbumTitle(report.Title);
+                    var unreadable = parsedAlbumInfo == null;
 
-                    if (parsedAlbumInfo == null && searchCriteria != null)
+                    if (unreadable && searchCriteria != null)
                     {
                         parsedAlbumInfo = Parser.Parser.ParseAlbumTitleWithSearchCriteria(report.Title,
                             searchCriteria.Artist,
@@ -86,6 +87,11 @@ namespace NzbDrone.Core.DecisionEngine
                     {
                         var remoteAlbum = _parsingService.Map(parsedAlbumInfo, searchCriteria);
                         remoteAlbum.Release = report;
+
+                        if (unreadable)
+                        {
+                            AddReleaseYear(remoteAlbum, Parser.Parser.ParseBracketedYear(report.Title));
+                        }
 
                         _aggregationService.Augment(remoteAlbum);
 
@@ -100,14 +106,7 @@ namespace NzbDrone.Core.DecisionEngine
                             if (parsedAlbumInfoWithCriteria != null && parsedAlbumInfoWithCriteria.ArtistName.IsNotNullOrWhiteSpace())
                             {
                                 remoteAlbum = _parsingService.Map(parsedAlbumInfoWithCriteria, searchCriteria);
-
-                                // The criteria pattern reads no year: add the release's after the lookup so it can't change the album, unless the title holds it
-                                var releaseYear = parsedAlbumInfo.ReleaseYear;
-
-                                if (releaseYear.HasValue && !Regex.IsMatch(parsedAlbumInfoWithCriteria.AlbumTitle, $@"(?<!\d){releaseYear.Value}(?!\d)"))
-                                {
-                                    remoteAlbum.ParsedAlbumInfo.ReleaseYear = releaseYear;
-                                }
+                                AddReleaseYear(remoteAlbum, parsedAlbumInfo.ReleaseYear);
                             }
                         }
 
@@ -209,6 +208,15 @@ namespace NzbDrone.Core.DecisionEngine
 
                     yield return decision;
                 }
+            }
+        }
+
+        // The criteria pattern reads no year: add the release's after the lookup so it can't change the album, unless the title holds it
+        private static void AddReleaseYear(RemoteAlbum remoteAlbum, int? releaseYear)
+        {
+            if (releaseYear.HasValue && !Regex.IsMatch(remoteAlbum.ParsedAlbumInfo.AlbumTitle, $@"(?<!\d){releaseYear.Value}(?!\d)"))
+            {
+                remoteAlbum.ParsedAlbumInfo.ReleaseYear = releaseYear;
             }
         }
 

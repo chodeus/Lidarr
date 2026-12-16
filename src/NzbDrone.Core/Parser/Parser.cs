@@ -18,7 +18,8 @@ namespace NzbDrone.Core.Parser
         private const string BesideAlbumNameWords = @"(WEB)?FLAC(24)?|TR24|ALAC|MP[1-3]|AAC|M4[ABP]|MP4A|OGG|OGA|Vorbis|OPUS|WAV|PCM|WMA\d?|WavPack|WV|WEB|\d*CD\d*|Vinyl|Lossless|EP|\d*LP|SACD|Mono|Stereo|Hi[\W_]?Res";
 
         // May follow a self-titled album's name, as in "Artist - Artist Deluxe Edition"
-        private const string AfterAlbumNameWords = BesideAlbumNameWords + @"|Deluxe|Limited|Special|Bonus|Promo|Clean|Album|Version|Remaster(ed)?|Edition|Expanded|Reissue|Anniversary";
+        // Holds every word CommonTagRegex removes in brackets
+        private const string AfterAlbumNameWords = BesideAlbumNameWords + @"|Deluxe|Limited|Special|Bonus|Promo|Clean|Album|Single|Version|Remaster(ed)?|Edition|Expanded|Reissue|Anniversary";
 
         private static readonly Logger Logger = NzbDroneLogger.GetLogger(typeof(Parser));
 

@@ -452,6 +452,7 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist A Expanded Edition", "Artist A", false)]
         [TestCase("Artist A SACD", "Artist A", false)]
         [TestCase("Artist_A_Deluxe_Edition", "Artist A", false)]
+        [TestCase("Artist A Single", "Artist A", false)]
         [TestCase("Artist A Live", "Artist A", true)]
         [TestCase("Back to the Album Title", "Album Title", false)]
         [TestCase("Artsit A (Deluxe Edition)", "Artist A", false)]

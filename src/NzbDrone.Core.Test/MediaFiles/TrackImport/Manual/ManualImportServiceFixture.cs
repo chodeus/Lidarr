@@ -102,6 +102,18 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             });
         }
 
+        // The real decision maker gives each file its saved or grabbed title and flags; only the given files have a saved row
+        private void GivenRealGrabValues(params TrackFile[] savedFiles)
+        {
+            Mocker.GetMock<IMediaFileService>()
+                  .Setup(s => s.GetFilesByPaths(It.IsAny<List<string>>()))
+                  .Returns((List<string> paths) => savedFiles.Where(x => paths.Contains(x.Path)).ToLookup(x => x.Path, PathEqualityComparer.Instance));
+
+            Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalTrack>>>(new List<IImportDecisionEngineSpecification<LocalTrack>>());
+            Mocker.SetConstant<IEnumerable<IImportDecisionEngineSpecification<LocalAlbumRelease>>>(new List<IImportDecisionEngineSpecification<LocalAlbumRelease>>());
+            Mocker.SetConstant<IMakeImportDecision>(Mocker.Resolve<ImportDecisionMaker>());
+        }
+
         private void GivenRealScoring()
         {
             var namingConfig = NamingConfig.Default;
@@ -149,22 +161,63 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
         [Test]
         public void should_give_a_downloaded_file_its_grab_title()
         {
+            GivenRealGrabValues();
+
             GivenManualImport(_downloadedPath, "dl-1");
 
             _imported.Should().ContainSingle().Which.Item.SceneName.Should().Be(GrabTitle);
         }
 
         [Test]
-        public void should_not_give_a_file_in_the_artist_folder_the_grab_title()
+        public void should_give_a_downloaded_file_in_the_artist_folder_its_grab_title()
         {
+            GivenRealGrabValues();
+
             GivenManualImport(_libraryPath, "dl-1");
 
-            _imported.Should().ContainSingle().Which.Item.SceneName.Should().BeNull();
+            var item = _imported.Should().ContainSingle().Subject.Item;
+            item.ExistingFile.Should().BeTrue();
+            item.SceneName.Should().Be(GrabTitle);
+        }
+
+        [Test]
+        public void should_keep_the_saved_title_of_a_library_file()
+        {
+            GivenRealGrabValues(new TrackFile { Path = _libraryPath, SceneName = "Artist - Album (2019) [FLAC] [CD]" });
+
+            GivenManualImport(_libraryPath, "dl-1");
+
+            _imported.Should().ContainSingle().Which.Item.SceneName.Should().Be("Artist - Album (2019) [FLAC] [CD]");
+        }
+
+        [TestCase(IndexerFlags.Halfleech)]
+        [TestCase((IndexerFlags)0)]
+        public void should_import_with_the_flags_of_the_row_over_the_grabs(IndexerFlags rowFlags)
+        {
+            GivenRealGrabValues();
+            Mocker.GetMock<IHistoryService>()
+                  .Setup(s => s.Find("dl-1", EntityHistoryEventType.Grabbed))
+                  .Returns(new List<EntityHistory> { new EntityHistory { EventType = EntityHistoryEventType.Grabbed, DownloadId = "dl-1", SourceTitle = GrabTitle, Date = DateTime.UtcNow, Data = new Dictionary<string, string> { { "indexerFlags", "Freeleech" } } } });
+
+            Subject.Execute(new ManualImportCommand
+            {
+                Files = new List<ManualImportFile>
+                {
+                    new ManualImportFile { Path = _downloadedPath, ArtistId = 1, AlbumId = 1, AlbumReleaseId = 1, TrackIds = new List<int> { 1 }, Quality = new QualityModel(Quality.FLAC), DownloadId = "dl-1", IndexerFlags = (int)rowFlags }
+                },
+                ImportMode = ImportMode.Auto
+            });
+
+            var item = _imported.Should().ContainSingle().Subject.Item;
+            item.SceneName.Should().Be(GrabTitle);
+            item.IndexerFlags.Should().Be(rowFlags);
         }
 
         [Test]
         public void should_leave_scene_name_unset_when_built_with_develops_constructor()
         {
+            GivenRealGrabValues();
+
             var subject = new ManualImportService(Mocker.Resolve<IDiskProvider>(),
                                                   Mocker.Resolve<IParsingService>(),
                                                   Mocker.Resolve<IRootFolderService>(),
@@ -191,6 +244,8 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
         [Test]
         public void should_leave_scene_name_unset_without_a_download_id()
         {
+            GivenRealGrabValues();
+
             GivenManualImport(_downloadedPath, null);
 
             _imported.Should().ContainSingle().Which.Item.SceneName.Should().BeNull();
@@ -199,6 +254,8 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
         [Test]
         public void should_give_every_downloaded_file_of_the_album_its_grab_title()
         {
+            GivenRealGrabValues();
+
             var secondPath = @"C:\Test\Downloads\Artist - Album\02 - Track.flac".AsOsAgnostic();
             FileSystem.AddFile(secondPath, new MockFileData(string.Empty));
 
@@ -253,6 +310,29 @@ namespace NzbDrone.Core.Test.MediaFiles.TrackImport.Manual
             });
 
             result.Should().ContainSingle().Which.CustomFormats.Select(f => f.Name).Should().BeEquivalentTo("WEB", "Group", "Freeleech");
+        }
+
+        [Test]
+        public void should_score_an_edited_row_by_its_grab_title_when_its_download_is_no_longer_tracked()
+        {
+            GivenRealScoring();
+            Mocker.GetMock<ICustomFormatService>()
+                  .Setup(s => s.All())
+                  .Returns(new List<CustomFormat> { new CustomFormat("WEB", new ReleaseTitleSpecification { Value = @"\bWEB\b" }) { Id = 1 } });
+            Mocker.GetMock<ITrackedDownloadService>()
+                  .Setup(s => s.Find("dl-1"))
+                  .Returns((TrackedDownload)null);
+
+            var artist = new Artist { Id = 1, Name = "Artist", Path = @"C:\Test\Music\Artist".AsOsAgnostic(), QualityProfileId = 1 };
+            var album = new Album { Id = 1, Artist = artist };
+            GivenRealDecisions(new AlbumRelease { Album = album });
+
+            var result = Subject.UpdateItems(new List<ManualImportItem>
+            {
+                new ManualImportItem { Path = _downloadedPath, Artist = artist, Album = album, DownloadId = "dl-1", Quality = new QualityModel(Quality.FLAC) }
+            });
+
+            result.Should().ContainSingle().Which.CustomFormats.Select(f => f.Name).Should().BeEquivalentTo("WEB");
         }
 
         [Test]

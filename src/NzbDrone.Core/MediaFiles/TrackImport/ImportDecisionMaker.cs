@@ -20,6 +20,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
     public interface IMakeImportDecision
     {
         List<ImportDecision<LocalTrack>> GetImportDecisions(List<IFileInfo> musicFiles, IdentificationOverrides idOverrides, ImportDecisionMakerInfo itemInfo, ImportDecisionMakerConfig config);
+
+        // A download's own files: one in the artist folder with a saved row keeps that row's title and flags, the rest take the grab's
+        void SetSavedOrGrabValues(List<LocalTrack> localTracks, EntityHistory grab);
     }
 
     public class IdentificationOverrides
@@ -32,6 +35,9 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
     public class ImportDecisionMakerInfo
     {
         public DownloadClientItem DownloadClientItem { get; set; }
+
+        // Finds the grab when the download is no longer tracked, as after a restart
+        public string DownloadId { get; set; }
         public ParsedAlbumInfo ParsedAlbumInfo { get; set; }
 
         // A manual import row's edits: applied before the files are scored and decided
@@ -178,7 +184,8 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
 
             // Must follow Identify: it re-augments a file already in the library, which clears SceneName
             var identified = releases.SelectMany(x => x.LocalTracks).ToList();
-            SetSavedOrGrabValues(identified, localTracks.ToHashSet(), itemInfo.DownloadClientItem, config.NewDownload);
+            var grab = _historyService?.MostRecentGrab(itemInfo.DownloadId ?? itemInfo.DownloadClientItem?.DownloadId);
+            SetSavedOrGrabValues(identified, localTracks.ToHashSet(), grab, config.NewDownload);
 
             // Files that could not be read keep their edits too, as their rows show what was sent
             if (itemInfo.ApplyUserEdits != null)
@@ -232,7 +239,12 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
             return decisions;
         }
 
-        private void SetSavedOrGrabValues(List<LocalTrack> localTracks, HashSet<LocalTrack> inputs, DownloadClientItem downloadClientItem, bool newDownload)
+        public void SetSavedOrGrabValues(List<LocalTrack> localTracks, EntityHistory grab)
+        {
+            SetSavedOrGrabValues(localTracks, localTracks.ToHashSet(), grab, true);
+        }
+
+        private void SetSavedOrGrabValues(List<LocalTrack> localTracks, HashSet<LocalTrack> inputs, EntityHistory grab, bool newDownload)
         {
             var libraryTracks = localTracks.Where(x => x.IsLibraryFile(newDownload)).ToHashSet();
             var savedTracks = new HashSet<LocalTrack>();
@@ -254,8 +266,6 @@ namespace NzbDrone.Core.MediaFiles.TrackImport
                     }
                 }
             }
-
-            var grab = _historyService?.MostRecentGrab(downloadClientItem?.DownloadId);
 
             if (grab == null)
             {

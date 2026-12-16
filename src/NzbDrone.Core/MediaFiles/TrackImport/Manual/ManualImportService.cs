@@ -287,9 +287,11 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     AddNewArtists = false
                 };
                 var rows = group.ToLookup(x => x.Path, PathEqualityComparer.Instance);
+                var downloadId = GroupDownloadId(group.Select(x => x.DownloadId));
                 var itemInfo = new ImportDecisionMakerInfo
                 {
-                    DownloadClientItem = FindDownloadItem(GroupDownloadId(group.Select(x => x.DownloadId))),
+                    DownloadClientItem = FindDownloadItem(downloadId),
+                    DownloadId = downloadId,
                     ApplyUserEdits = localTrack => ApplyRowEdits(rows[localTrack.Path].FirstOrDefault(), localTrack)
                 };
                 var decisions = _importDecisionMaker.GetImportDecisions(files, idOverride, itemInfo, config);
@@ -435,7 +437,7 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                 }
 
                 var downloadId = GroupDownloadId(importAlbumId.Select(x => x.DownloadId));
-                var grabTitle = _historyService?.MostRecentGrab(downloadId)?.SourceTitle;
+                var grab = _historyService?.MostRecentGrab(downloadId);
 
                 foreach (var file in importAlbumId)
                 {
@@ -457,14 +459,12 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                         Size = fileInfo.Length,
                         Modified = fileInfo.LastWriteTimeUtc,
                         Quality = file.Quality,
-                        IndexerFlags = (IndexerFlags)file.IndexerFlags,
                         Artist = artist,
                         Album = album,
                         Release = release
                     };
 
                     localTrack.ExistingFile = localTrack.InArtistFolder;
-                    localTrack.SceneName = localTrack.ExistingFile ? null : grabTitle;
 
                     var importDecision = new ImportDecision<LocalTrack>(localTrack);
                     if (_rootFolderService.GetBestRootFolder(artist.Path) == null)
@@ -477,7 +477,16 @@ namespace NzbDrone.Core.MediaFiles.TrackImport.Manual
                     fileCount += 1;
                 }
 
-                _formatCalculator?.UpdateCustomFormats(albumImportDecisions.Select(x => x.Item).ToList(), newDownload: true);
+                var localTracks = albumImportDecisions.Select(x => x.Item).ToList();
+                _importDecisionMaker.SetSavedOrGrabValues(localTracks, grab);
+
+                // The rows carry the flags the user confirmed, over the saved and grabbed ones
+                foreach (var (localTrack, file) in localTracks.Zip(importAlbumId))
+                {
+                    localTrack.IndexerFlags = (IndexerFlags)file.IndexerFlags;
+                }
+
+                _formatCalculator?.UpdateCustomFormats(localTracks, newDownload: true);
 
                 if (downloadId.IsNullOrWhiteSpace())
                 {

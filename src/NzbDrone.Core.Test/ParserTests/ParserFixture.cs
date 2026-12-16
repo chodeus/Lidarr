@@ -382,6 +382,7 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist A - The_Artist_A_In_Waiting [FLAC 24bit]")]
         [TestCase("Artist A Zee - Artist A Zee (2019) [FLAC]")]
         [TestCase("Artist_A-A_Tribute_To_Artist_A-WEB-2019-GRP")]
+        [TestCase("Artist A - 50 Years of Artist A [FLAC]")]
         public void should_mark_a_self_titled_album_named_only_inside_a_longer_title(string releaseTitle)
         {
             GivenSearchCriteria("Artist A", "Artist A");
@@ -410,6 +411,8 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist A Artist A M4A")]
         [TestCase("Artist A M4A Artist A")]
         [TestCase("Artist A - Artist A WEBFLAC")]
+        [TestCase("Artist A MP3 320kbps Artist A FLAC")]
+        [TestCase("Artist A 24bit Artist A")]
         public void should_not_mark_a_self_titled_album_named_on_its_own(string releaseTitle)
         {
             GivenSearchCriteria("Artist A", "Artist A");

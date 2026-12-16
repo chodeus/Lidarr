@@ -860,7 +860,8 @@ namespace NzbDrone.Core.Parser
             var name = EscapeSearchName(albumTitle);
 
             // [^\W_] bounds the words: \b would read the underscore in "Artist_A_FLAC" as part of a word
-            var alone = new Regex(@"(?<=^[\W_]*|[^\p{L}\s_.][\s_.]*|(?<![^\W_])(?:" + BesideAlbumNameWords + @")[\s_.]+)" + name +
+            // A number with a unit before the name ("320kbps", "24bit") is metadata, not a phrase
+            var alone = new Regex(@"(?<=^[\W_]*|[^\p{L}\s_.][\s_.]*|\d\p{L}*[\s_.]+|(?<![^\W_])(?:" + BesideAlbumNameWords + @")[\s_.]+)" + name +
                                   @"(?![\s_.'’ʼ]*(?!(?:" + AfterAlbumNameWords + @")(?![^\W_]))\p{L})",
                                   RegexOptions.IgnoreCase);
 

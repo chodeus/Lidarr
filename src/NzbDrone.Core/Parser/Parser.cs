@@ -14,7 +14,7 @@ namespace NzbDrone.Core.Parser
     public static class Parser
     {
         // May sit next to a self-titled album's name, as in "Artist FLAC Artist" or "Artist - Artist EP"
-        private const string BesideAlbumNameWords = @"FLAC|ALAC|MP3|AAC|OGG|OPUS|WAV|WEB|CD\d*|Vinyl|Lossless|EP|LP|SACD|Mono|Stereo|Hi[\W_]?Res";
+        private const string BesideAlbumNameWords = @"FLAC|ALAC|MP3|AAC|OGG|OPUS|WAV|WEB|\d*CD\d*|Vinyl|Lossless|EP|\d*LP|SACD|Mono|Stereo|Hi[\W_]?Res";
 
         // May follow a self-titled album's name, as in "Artist - Artist Deluxe Edition"
         private const string AfterAlbumNameWords = BesideAlbumNameWords + @"|Deluxe|Limited|Special|Bonus|Promo|Clean|Album|Version|Remaster(ed)?|Edition|Expanded|Reissue|Anniversary";

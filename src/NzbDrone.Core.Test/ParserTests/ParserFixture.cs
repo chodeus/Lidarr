@@ -394,6 +394,8 @@ namespace NzbDrone.Core.Test.ParserTests
         [TestCase("Artist A - Artist A FLAC")]
         [TestCase("Artist A Artist A FLAC")]
         [TestCase("Artist A FLAC Artist A")]
+        [TestCase("Artist A 2CD Artist A FLAC")]
+        [TestCase("Artist A 2LP Artist A")]
         [TestCase("Artist.A-FLAC-Artist.A")]
         [TestCase("Artist A [2004] Artist A (EP) MP3 320kbps")]
         [TestCase("Artist A - Album - 2017 - Artist A FLAC 16bit")]

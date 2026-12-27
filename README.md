@@ -1,6 +1,6 @@
 # Lidarr custom build
 
-`ghcr.io/chodeus/lidarr:custom` is Lidarr's `develop` branch with the changes below merged in, on the hotio base image.
+`ghcr.io/chodeus/lidarr:custom` is Lidarr's `develop` branch with the changes below merged in, on the [chodeus base image](https://github.com/chodeus/base).
 
 ## What it adds to Lidarr develop
 

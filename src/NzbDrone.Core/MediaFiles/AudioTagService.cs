@@ -195,8 +195,8 @@ namespace NzbDrone.Core.MediaFiles
                     ImageFile = imageFile,
                     ImageSize = imageSize,
                     MusicBrainzReleaseCountry = IsoCountries.Find(release.Country.FirstOrDefault())?.TwoLetterCode,
-                    MusicBrainzReleaseStatus = release.Status.ToLower(),
-                    MusicBrainzReleaseType = album.AlbumType.ToLower(),
+                    MusicBrainzReleaseStatus = release.Status.ToLowerInvariant(),
+                    MusicBrainzReleaseType = GetReleaseType(album),
                     MusicBrainzReleaseId = MusicBrainzIdOrFiles(release.ForeignReleaseId, fileTags?.MusicBrainzReleaseId),
                     MusicBrainzArtistId = MusicBrainzIdOrFiles(artist.ForeignArtistId, fileTags?.MusicBrainzArtistId),
                     MusicBrainzReleaseArtistId = MusicBrainzIdOrFiles(albumartist.ForeignArtistId, fileTags?.MusicBrainzReleaseArtistId),
@@ -217,6 +217,22 @@ namespace NzbDrone.Core.MediaFiles
         private static string MusicBrainzIdOrFiles(string foreignId, string fileValue)
         {
             return MusicBrainzIds.IsMusicBrainzId(foreignId) ? foreignId : fileValue;
+        }
+
+        // Primary type first, then any secondary types, separated by ";" (e.g. "album;live"), which Plex reads to group albums by type
+        private static string GetReleaseType(Album album)
+        {
+            var types = new List<string> { album.AlbumType.ToLowerInvariant() };
+
+            if (album.SecondaryTypes != null)
+            {
+                types.AddRange(album.SecondaryTypes
+                    .Where(t => t != SecondaryAlbumType.Studio)
+                    .OrderBy(t => t.Id)
+                    .Select(t => t.Name.ToLowerInvariant()));
+            }
+
+            return string.Join(";", types);
         }
 
         private void UpdateTrackfileSizeAndModified(TrackFile trackfile, string path)

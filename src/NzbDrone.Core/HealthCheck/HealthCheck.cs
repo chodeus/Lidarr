@@ -118,12 +118,14 @@ namespace NzbDrone.Core.HealthCheck
         UpdateUiNotWritable,
         RemovedArtistSingle,
         RemovedArtistMultiple,
+        RemovedAlbumSingle,
+        RemovedAlbumMultiple,
         RedactedGazelle,
         PluginFailed,
         MountArtist,
         FpcalcMissing,
         FpcalcUpgrade,
-        RemovedAlbumSingle,
-        RemovedAlbumMultiple
+        AcoustIdUserApiKeyMissing,
+        AcoustIdUserApiKeyRejected
     }
 }

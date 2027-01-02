@@ -13,7 +13,7 @@
   "upstream_digest__command": "docker buildx imagetools inspect \"$(jq -re '.upstream_image' < meta.json):$(jq -re '.upstream_tag' < meta.json)\" --format '{{json .Manifest}}' | jq -re '.digest | select(test(\"^sha256:[0-9a-f]{64}$\"))'",
   "upstream_image": "ghcr.io/chodeus/base",
   "upstream_tag": "latest",
-  "version": "4.0.0-418eef9-7e0c1e6",
+  "version": "4.0.0-418eef9-bfd7df1",
   "version__command": "lidarr_sha=$(jq -re '.lidarr_sha' < meta.json) && pr=$(jq -re '.pr_shas' < meta.json | git hash-object --stdin) && major=$(curl -fsSL \"https://raw.githubusercontent.com/$(jq -re '.lidarr_repo' < meta.json)/${lidarr_sha}/azure-pipelines.yml\" | sed -n \"s/^ *majorVersion: '\\([0-9.]*\\)'.*/\\1/p\") && test -n \"${major}\" && echo \"${major}-${lidarr_sha:0:7}-${pr:0:7}\"",
   "version_branch": "nightly"
 }

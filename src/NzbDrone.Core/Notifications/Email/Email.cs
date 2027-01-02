@@ -133,6 +133,7 @@ namespace NzbDrone.Core.Notifications.Email
         {
             using var client = new SmtpClient();
             client.Timeout = 10000;
+            client.CheckCertificateRevocation = false;
 
             var serverOption = SecureSocketOptions.Auto;
 
@@ -163,7 +164,7 @@ namespace NzbDrone.Core.Notifications.Email
 
             _logger.Debug("Sending to mail server");
 
-            client.Send(email);
+            client.Send(new SmtpSendRequest(email));
 
             _logger.Debug("Sent to mail server, disconnecting");
 
